@@ -1,0 +1,6 @@
+{
+  "name": "Majhuwa Mart",
+  "description": "Multi-vendor local marketplace Android app with Super Admin, Shopkeeper, and Customer panels, individual digital storefronts, multi-shop cart, and real-time order tracking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

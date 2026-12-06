@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Majhuwa Mart — Local Shops. Digital Storefronts. Fast Delivery.</title>
+  <meta name="description" content="Shop directly from verified local kirana stores, fresh marts, dairy booths, and neighborhood outlets on Majhuwa Mart." />
+  <link rel="icon" type="image/jpeg" href="assets/ic_launcher_art.jpg" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Sticky Top Navigation -->
+  <header class="navbar">
+    <div class="container nav-inner">
+      <a href="#home" class="brand" id="brandHomeLink">
+        <img src="assets/ic_launcher_art.jpg" alt="Majhuwa Mart Logo" class="brand-logo" />
+        <div class="brand-text">
+          <span class="brand-title">MAJHUWA MART</span>
+          <span class="brand-sub" id="locationBadge">Majhuwa Chowk • Multi-Vendor Web Mall</span>
+        </div>
+      </a>
+
+      <div class="nav-search">
+        <input
+          type="search"
+          id="globalSearchInput"
+          placeholder="Search local shops, products, brands…"
+          aria-label="Search shops and products"
+        />
+      </div>
+
+      <div class="nav-actions">
+        <button type="button" class="btn btn-outline" id="authActionBtn" hidden>Sign In</button>
+        <button type="button" class="btn btn-primary cart-trigger" id="cartDrawerBtn" aria-label="Open multi-shop cart">
+          <span>Cart</span>
+          <span class="badge" id="cartCountBadge">0</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main id="appMain">
+    <!-- Marketplace Home View -->
+    <section id="marketplaceView">
+      <!-- Hero Banner -->
+      <section class="hero">
+        <div class="container hero-grid">
+          <div class="hero-copy">
+            <span class="pill-gold">MULTI-VENDOR LOCAL DIGITAL MARKETPLACE</span>
+            <h1>Every Neighborhood Store, Now One Click Away.</h1>
+            <p>
+              Browse independent digital storefronts across Majhuwa, compare local prices, build a combined multi-shop cart with automatic billing, and receive doorstep delivery.
+            </p>
+            <div class="hero-cta">
+              <a href="#storesSection" class="btn btn-primary">Explore Local Shops</a>
+              <a href="#partnerSection" class="btn btn-secondary">Open Digital Storefront</a>
+            </div>
+            <div class="hero-stats">
+              <div class="stat-box">
+                <strong id="statShops">0</strong>
+                <span>Verified Outlets</span>
+              </div>
+              <div class="stat-box">
+                <strong id="statProducts">0</strong>
+                <span>Live Products</span>
+              </div>
+              <div class="stat-box">
+                <strong id="statCategories">0</strong>
+                <span>Categories</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="hero-visual">
+            <img src="assets/img_hero_marketplace.jpg" alt="Majhuwa Mart Neighborhood Marketplace" />
+            <div class="hero-card-float">
+              <span class="dot-live"></span>
+              <span>Synced Live with Majhuwa Mart Android &amp; Firestore</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Hosting / Auth Status Banner (shown only if standalone config needed or sign-in prompt) -->
+      <div class="container">
+        <div id="statusBanner" class="status-banner" hidden>
+          <div id="statusBannerText"></div>
+        </div>
+      </div>
+
+      <!-- Categories Strip -->
+      <section class="container section-block">
+        <div class="section-header">
+          <h2>Shop by Category</h2>
+          <button type="button" class="link-btn" id="clearFiltersBtn" hidden>Show All</button>
+        </div>
+        <div id="categoryChips" class="chip-row"></div>
+      </section>
+
+      <!-- Verified Local Storefronts Grid -->
+      <section class="container section-block" id="storesSection">
+        <div class="section-header">
+          <h2>Verified Digital Storefronts</h2>
+          <span class="muted-meta" id="shopCountLabel">Loading stores…</span>
+        </div>
+        <div id="shopsGrid" class="shops-grid"></div>
+        <div id="shopsEmpty" class="empty-card" hidden>
+          <img src="assets/img_welcome_mart.jpg" alt="Majhuwa Mart Welcome" />
+          <h3>No matching local outlets found</h3>
+          <p>Try clearing your search or category filter, or seed stores from the Super Admin panel.</p>
+        </div>
+      </section>
+
+      <!-- Featured & Discounted Products -->
+      <section class="container section-block">
+        <div class="section-header">
+          <h2>Fresh Picks &amp; Saver Offers</h2>
+          <span class="muted-meta" id="productCountLabel"></span>
+        </div>
+        <div id="homeProductsGrid" class="products-grid"></div>
+      </section>
+
+      <!-- Multi-Role Platform & Seller Onboarding -->
+      <section class="partner-band" id="partnerSection">
+        <div class="container partner-grid">
+          <div class="partner-card">
+            <span class="pill-emerald">CUSTOMER PANEL</span>
+            <h3>Multi-Shop Cart &amp; Instant Checkout</h3>
+            <p>Shop across Aditya Kirana, Gupta Fresh Mart, and more in one cart with per-shop delivery thresholds, 5% GST invoice breakdown, UPI, and COD.</p>
+          </div>
+          <div class="partner-card">
+            <span class="pill-emerald">SHOPKEEPER STUDIO</span>
+            <h3>Dedicated Digital Outlet URL</h3>
+            <p>Every registered shop gets its own branded page at <code>majhuwamart.app/shop/&lt;slug&gt;</code>, product gallery manager, and WhatsApp order alerts.</p>
+          </div>
+          <div class="partner-card">
+            <span class="pill-emerald">SUPER ADMIN</span>
+            <h3>Complete Marketplace Oversight</h3>
+            <p>Approve local shops, invite shopkeepers, track daily/weekly/monthly revenue reports, manage refunds, and broadcast local offers.</p>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <!-- Individual Shop Storefront View (#shop/<slug>) -->
+    <section id="storefrontView" hidden>
+      <div class="storefront-hero" id="sfHero">
+        <img id="sfBannerImg" src="assets/img_store_kirana.jpg" alt="Store Cover Banner" class="sf-banner" />
+        <div class="sf-overlay"></div>
+        <div class="container sf-hero-content">
+          <button type="button" class="btn btn-light back-btn" id="backToMallBtn">&larr; Back to All Shops</button>
+          <div class="sf-identity">
+            <img id="sfLogoImg" src="assets/img_store_kirana.jpg" alt="Shop Logo" class="sf-logo" />
+            <div>
+              <span class="pill-gold" id="sfCategoryBadge">Category</span>
+              <h1 id="sfShopName">Shop Name</h1>
+              <p id="sfOutletUrl" class="sf-url"></p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="container sf-body">
+        <div class="sf-info-card">
+          <div>
+            <p id="sfDescription" class="sf-desc"></p>
+            <p id="sfMetaLine" class="muted-meta"></p>
+            <p id="sfDeliveryLine" class="sf-delivery"></p>
+          </div>
+          <div class="sf-contact-actions">
+            <a id="sfWhatsAppBtn" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-primary">WhatsApp Shop</a>
+            <button type="button" id="sfShareBtn" class="btn btn-outline">Copy Outlet URL</button>
+          </div>
+        </div>
+
+        <div class="section-header">
+          <h2 id="sfCatalogHeading">Store Catalog</h2>
+          <input type="search" id="sfSearchInput" class="sf-search" placeholder="Search inside this store…" />
+        </div>
+
+        <div id="sfProductsGrid" class="products-grid"></div>
+        <div id="sfProductsEmpty" class="empty-card" hidden>
+          <h3>No products match your search</h3>
+          <p>Try another keyword inside this storefront.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Slide-Over Multi-Shop Cart Drawer -->
+  <aside id="cartDrawer" class="cart-drawer" aria-hidden="true">
+    <div class="cart-drawer-header">
+      <h3>Multi-Shop Cart</h3>
+      <button type="button" class="icon-close" id="closeCartBtn" aria-label="Close cart">&times;</button>
+    </div>
+    <div id="cartDrawerBody" class="cart-drawer-body"></div>
+    <div id="cartDrawerFooter" class="cart-drawer-footer">
+      <div class="summary-line">
+        <span>Combined Payable (incl. delivery &amp; 5% GST)</span>
+        <strong id="cartGrandTotal">₹0</strong>
+      </div>
+      <button type="button" class="btn btn-primary full-width" id="proceedCheckoutBtn">Proceed to Checkout in App</button>
+    </div>
+  </aside>
+  <div id="cartBackdrop" class="backdrop" hidden></div>
+
+  <!-- Footer -->
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div>
+        <strong>MAJHUWA MART</strong>
+        <p>Local Shops. Digital Storefronts. Fast Delivery.</p>
+      </div>
+      <div class="footer-meta">
+        <span>Android App ID: <code>com.aistudio.majhuwamart.qvkxmp</code></span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Toast Banner -->
+  <div id="toastBar" class="toast-bar" hidden></div>
+
+  <!-- Optional standalone Firebase Web Config (user-populated for Firebase Hosting) -->
+  <script src="firebase-config.js" onerror="window.MAJHUWA_NO_WEB_CONFIG=true"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

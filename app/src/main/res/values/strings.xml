@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Majhuwa Mart</string>
+    <string name="brand_tagline">Local Shops. Digital Storefronts. Fast Delivery.</string>
+    <string name="sign_in_google">Continue with Google</string>
+    <string name="sign_out">Sign Out</string>
+    <string name="search_placeholder">Search shops, products, brands…</string>
+    <string name="panel_customer">Marketplace</string>
+    <string name="panel_shopkeeper">Shop Studio</string>
+    <string name="panel_admin">Super Admin</string>
+</resources>

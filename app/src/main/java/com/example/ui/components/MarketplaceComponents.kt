@@ -28,12 +28,14 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -393,6 +395,13 @@ fun ShopCard(
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
+                    text = "Owner: ${shop.shopkeeperName} • ${shop.operatingHours}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
                     text = "${shop.address} • ${shop.locationArea}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -439,6 +448,8 @@ fun ProductCard(
     product: Product,
     cartQuantity: Long,
     accentColor: Color = MaterialTheme.colorScheme.primary,
+    isFavorite: Boolean = false,
+    onToggleFavorite: (() -> Unit)? = null,
     onAddClick: () -> Unit,
     onDecrementClick: () -> Unit,
     onCardClick: () -> Unit,
@@ -476,6 +487,29 @@ fun ProductCard(
                             color = Color.White,
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                         )
+                    }
+                }
+                if (onToggleFavorite != null) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                    ) {
+                        IconButton(
+                            onClick = onToggleFavorite,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .testTag("favorite_toggle_${product.id}")
+                        ) {
+                            Icon(
+                                imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                                contentDescription = if (isFavorite) "Remove from favorites" else "Save to favorites",
+                                tint = if (isFavorite) StatusError else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
                 if (product.stock <= 0L || !product.available) {
@@ -594,10 +628,27 @@ fun ProductCard(
 @Composable
 fun StatusPill(status: String, modifier: Modifier = Modifier) {
     val (bg, fg) = when (status) {
-        "Delivered", "approved", "paid" -> StatusSuccess.copy(alpha = 0.14f) to StatusSuccess
-        "Cancelled", "suspended", "deactivated", "failed" -> StatusError.copy(alpha = 0.14f) to StatusError
-        "Out for Delivery", "Ready for Pickup", "Order Confirmed", "Order Accepted" -> StatusInfo.copy(alpha = 0.14f) to StatusInfo
+        "Delivered", "approved", "paid", "sent", "delivered", "read", "connected" ->
+            StatusSuccess.copy(alpha = 0.14f) to StatusSuccess
+        "Cancelled", "Rejected", "suspended", "deactivated", "failed" ->
+            StatusError.copy(alpha = 0.14f) to StatusError
+        "Confirmed", "Processing", "Ready", "Out for Delivery", "Ready for Pickup",
+        "Order Confirmed", "Order Accepted", "queued" ->
+            StatusInfo.copy(alpha = 0.14f) to StatusInfo
         else -> StatusWarning.copy(alpha = 0.16f) to StatusWarning
+    }
+    val displayText = when (status) {
+        "queued" -> "Queued (API)"
+        "sent" -> "Sent"
+        "delivered" -> "Delivered"
+        "read" -> "Read"
+        "failed" -> "Failed"
+        "fallback_manual_required" -> "Manual Fallback"
+        "fallback_invite_only" -> "Invite Fallback"
+        "pending_verification" -> "Pending Verify"
+        "not_configured" -> "Not Configured"
+        "connected" -> "Connected"
+        else -> status
     }
     Surface(
         color = bg,
@@ -605,7 +656,7 @@ fun StatusPill(status: String, modifier: Modifier = Modifier) {
         modifier = modifier
     ) {
         Text(
-            text = status,
+            text = displayText,
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
             color = fg,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)

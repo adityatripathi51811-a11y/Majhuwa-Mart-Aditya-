@@ -5,22 +5,30 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.firebase.unwrapFirestoreStreamError
 import com.example.data.model.AppRole
+import com.example.data.model.AuditLogEntry
 import com.example.data.model.BillingCalculator
 import com.example.data.model.CartItem
 import com.example.data.model.CategoryItem
 import com.example.data.model.DeliveryAddress
+import com.example.data.model.FavoriteProduct
 import com.example.data.model.MarketplaceConstants
 import com.example.data.model.MultiShopBillingSummary
 import com.example.data.model.NotificationRecord
 import com.example.data.model.Order
 import com.example.data.model.OrderItem
+import com.example.data.model.OtpDispatchResult
+import com.example.data.model.OwnerAccount
 import com.example.data.model.PaymentRecord
 import com.example.data.model.Product
 import com.example.data.model.Review
 import com.example.data.model.Shop
+import com.example.data.model.ShopkeeperAccount
+import com.example.data.model.ShopkeeperCreationResult
 import com.example.data.model.UserProfile
+import com.example.data.model.WhatsAppLog
 import com.example.data.repository.MarketplaceCatalogRepository
 import com.example.data.repository.MarketplaceOrderRepository
+import com.example.data.repository.OwnerSecurityRepository
 import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -47,6 +55,7 @@ sealed interface UiState<out T> {
 class MarketplaceViewModel(
     private val catalogRepo: MarketplaceCatalogRepository,
     private val orderRepo: MarketplaceOrderRepository,
+    private val ownerRepo: OwnerSecurityRepository,
     val currentUserId: String,
     private val currentUserEmail: String
 ) : ViewModel() {
@@ -65,6 +74,9 @@ class MarketplaceViewModel(
 
     private val _selectedCategory = MutableStateFlow<String?>(null)
     val selectedCategory: StateFlow<String?> = _selectedCategory.asStateFlow()
+
+    private val _favoritesOnly = MutableStateFlow(false)
+    val favoritesOnly: StateFlow<Boolean> = _favoritesOnly.asStateFlow()
 
     private val _isBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
@@ -152,6 +164,24 @@ class MarketplaceViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
 
+    val favorites: StateFlow<List<FavoriteProduct>> = orderRepo.observeFavorites(currentUserId)
+        .catch { e ->
+            unwrapFirestoreStreamError(e)
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    val favoriteProductIds: StateFlow<Set<String>> = favorites
+        .map { list -> list.map { it.productId }.toSet() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptySet())
+
+    val customerWhatsAppLogs: StateFlow<List<WhatsAppLog>> = orderRepo.observeCustomerWhatsAppLogs(currentUserId)
+        .catch { e ->
+            unwrapFirestoreStreamError(e)
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
     // Shopkeeper scoped streams
     val myShops: StateFlow<List<Shop>> = catalogRepo.observeShopkeeperShops(currentUserId)
         .catch { e ->
@@ -175,6 +205,13 @@ class MarketplaceViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
 
     val myShopOrders: StateFlow<List<Order>> = orderRepo.observeShopOrders(currentUserId)
+        .catch { e ->
+            unwrapFirestoreStreamError(e)
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    val myShopWhatsAppLogs: StateFlow<List<WhatsAppLog>> = orderRepo.observeShopWhatsAppLogs(currentUserId)
         .catch { e ->
             unwrapFirestoreStreamError(e)
             emit(emptyList())
@@ -231,6 +268,67 @@ class MarketplaceViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
 
+    val allWhatsAppLogsAdmin: StateFlow<List<WhatsAppLog>> = isAdmin
+        .flatMapLatest { admin -> if (admin) orderRepo.observeAllWhatsAppLogsAdmin() else flowOf(emptyList()) }
+        .catch { e ->
+            unwrapFirestoreStreamError(e)
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    // Single-Owner Security, Shopkeeper Accounts, OTP & Audit Streams
+    val primaryOwnerAccount: StateFlow<OwnerAccount?> = isAdmin
+        .flatMapLatest { admin -> ownerRepo.observePrimaryOwnerAccount(admin) }
+        .catch { e ->
+            unwrapFirestoreStreamError(e)
+            emit(null)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+
+    private val _ownerStepUpUnlocked = MutableStateFlow(false)
+    val ownerStepUpUnlocked: StateFlow<Boolean> = _ownerStepUpUnlocked.asStateFlow()
+
+    val allShopkeepersOwner: StateFlow<List<ShopkeeperAccount>> = isAdmin
+        .flatMapLatest { admin -> ownerRepo.observeAllShopkeepersOwner(admin) }
+        .catch { e ->
+            unwrapFirestoreStreamError(e)
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    val myClaimedShopkeepers: StateFlow<List<ShopkeeperAccount>> =
+        ownerRepo.observeMyInvitedOrClaimedShopkeepers(currentUserId, currentUserEmail)
+            .catch { e ->
+                unwrapFirestoreStreamError(e)
+                emit(emptyList())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    val invitedShopkeepers: StateFlow<List<ShopkeeperAccount>> =
+        ownerRepo.observeInvitedShopkeepersByEmail(currentUserEmail)
+            .catch { e ->
+                unwrapFirestoreStreamError(e)
+                emit(emptyList())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    val auditLogs: StateFlow<List<AuditLogEntry>> = isAdmin
+        .flatMapLatest { admin -> ownerRepo.observeAuditLogs(admin, currentUserId) }
+        .catch { e ->
+            unwrapFirestoreStreamError(e)
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    private val _otpDispatchResult = MutableStateFlow<OtpDispatchResult?>(null)
+    val otpDispatchResult: StateFlow<OtpDispatchResult?> = _otpDispatchResult.asStateFlow()
+
+    private val _otpVerifiedChallengeId = MutableStateFlow<String?>(null)
+    val otpVerifiedChallengeId: StateFlow<String?> = _otpVerifiedChallengeId.asStateFlow()
+
+    private val _lastCreatedShopkeeper = MutableStateFlow<ShopkeeperCreationResult?>(null)
+    val lastCreatedShopkeeper: StateFlow<ShopkeeperCreationResult?> = _lastCreatedShopkeeper.asStateFlow()
+
     fun syncSignedInUser(user: FirebaseUser) {
         viewModelScope.launch {
             orderRepo.ensureUserProfile(user)
@@ -267,8 +365,23 @@ class MarketplaceViewModel(
         _selectedCategory.value = category
     }
 
+    fun toggleFavoritesFilter() {
+        _favoritesOnly.value = !_favoritesOnly.value
+    }
+
     fun emitMessage(msg: String) {
         _toastMessages.tryEmit(msg)
+    }
+
+    fun toggleFavorite(product: Product) {
+        val currentlyFav = favoriteProductIds.value.contains(product.id)
+        viewModelScope.launch {
+            orderRepo.toggleFavorite(currentUserId, product, currentlyFav)
+                .onSuccess { added ->
+                    emitMessage(if (added) "Saved ${product.name} to favorites" else "Removed from favorites")
+                }
+                .onFailure { emitMessage(it.localizedMessage ?: "Failed to update favorites") }
+        }
     }
 
     fun addToCart(product: Product, qty: Long = 1L) {
@@ -276,6 +389,14 @@ class MarketplaceViewModel(
             orderRepo.addOrIncrementCartItem(currentUserId, product, qty)
                 .onSuccess { emitMessage("Added ${product.name} to cart") }
                 .onFailure { emitMessage(it.localizedMessage ?: "Could not add to cart") }
+        }
+    }
+
+    fun replaceCartWithProduct(product: Product, qty: Long = 1L) {
+        viewModelScope.launch {
+            orderRepo.replaceCartWithProduct(currentUserId, cartItems.value, product, qty)
+                .onSuccess { emitMessage("Started fresh cart for ${product.shopName}") }
+                .onFailure { emitMessage(it.localizedMessage ?: "Could not update cart") }
         }
     }
 
@@ -291,8 +412,10 @@ class MarketplaceViewModel(
         customerPhone: String,
         deliveryAddressText: String,
         deliveryCity: String,
+        deliveryInstructions: String,
         paymentMethod: String,
         transactionRef: String,
+        checkoutIdempotencyKey: String,
         onSuccess: (List<Order>) -> Unit
     ) {
         val summary = billingSummary.value
@@ -308,8 +431,10 @@ class MarketplaceViewModel(
                 customerPhone = customerPhone,
                 deliveryAddressText = deliveryAddressText,
                 deliveryCity = deliveryCity,
+                deliveryInstructions = deliveryInstructions,
                 paymentMethod = paymentMethod,
                 transactionRef = transactionRef,
+                checkoutIdempotencyKey = checkoutIdempotencyKey,
                 shopBills = summary.shopBills
             ).onSuccess { createdOrders ->
                 emitMessage("Placed ${createdOrders.size} shop order(s)!")
@@ -557,6 +682,14 @@ class MarketplaceViewModel(
         }
     }
 
+    fun retryWhatsAppLog(log: WhatsAppLog) {
+        viewModelScope.launch {
+            orderRepo.retryWhatsAppLog(log)
+                .onSuccess { emitMessage("Re-queued ${log.destinationType} WhatsApp alert for ${log.orderNumber}") }
+                .onFailure { emitMessage(it.localizedMessage ?: "Retry failed") }
+        }
+    }
+
     fun seedSampleMarketplace() {
         viewModelScope.launch {
             _isBusy.value = true
@@ -564,10 +697,266 @@ class MarketplaceViewModel(
                 adminUid = currentUserId,
                 adminEmail = currentUserEmail.ifBlank { MarketplaceConstants.BOOTSTRAP_ADMIN_EMAIL }
             ).onSuccess {
+                ownerRepo.logOwnerAction(
+                    action = "MARKETPLACE_SEEDED",
+                    targetAccountId = "catalog",
+                    details = "Owner initialized sample stores & categories."
+                )
                 emitMessage("Majhuwa Mart catalog initialized with 4 local outlets & 10 categories!")
             }.onFailure {
                 emitMessage(it.localizedMessage ?: "Catalog initialization failed")
             }
+            _isBusy.value = false
+        }
+    }
+
+    // --- Single-Owner Security & Shopkeeper Provisioning ---
+
+    fun sendOtpChallenge(mobileNumber: String, purpose: String) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            ownerRepo.sendMobileOtpChallenge(mobileNumber, purpose)
+                .onSuccess { res ->
+                    _otpDispatchResult.value = res
+                    _otpVerifiedChallengeId.value = null
+                    emitMessage("6-digit verification OTP generated for ${res.targetMobile}")
+                }
+                .onFailure { emitMessage(it.localizedMessage ?: "Failed to send OTP") }
+            _isBusy.value = false
+        }
+    }
+
+    fun verifyOtpChallenge(challengeId: String, inputOtp: String, onVerified: (String) -> Unit = {}) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            ownerRepo.verifyMobileOtpChallenge(challengeId, inputOtp)
+                .onSuccess { mobile ->
+                    _otpVerifiedChallengeId.value = challengeId
+                    emitMessage("Mobile number $mobile verified via OTP!")
+                    onVerified(challengeId)
+                }
+                .onFailure { emitMessage(it.localizedMessage ?: "OTP verification failed") }
+            _isBusy.value = false
+        }
+    }
+
+    fun clearOtpSession() {
+        _otpDispatchResult.value = null
+        _otpVerifiedChallengeId.value = null
+    }
+
+    fun activatePrimaryOwnerAccount(
+        fullName: String,
+        mobileNumber: String,
+        emailInput: String,
+        password: String,
+        confirmPassword: String,
+        termsAccepted: Boolean,
+        verifiedChallengeId: String
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            ownerRepo.activatePrimaryOwnerAccount(
+                fullName = fullName,
+                mobileNumber = mobileNumber,
+                emailInput = emailInput,
+                password = password,
+                confirmPassword = confirmPassword,
+                termsAccepted = termsAccepted,
+                verifiedChallengeId = verifiedChallengeId
+            ).onSuccess {
+                _ownerStepUpUnlocked.value = true
+                clearOtpSession()
+                emitMessage("Owner Super Admin account activated successfully!")
+            }.onFailure {
+                emitMessage(it.localizedMessage ?: "Owner activation failed")
+            }
+            _isBusy.value = false
+        }
+    }
+
+    fun verifyOwnerStepUpPassword(password: String) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            ownerRepo.verifyOwnerStepUpPassword(password)
+                .onSuccess {
+                    _ownerStepUpUnlocked.value = true
+                    emitMessage("Owner Super Admin Panel unlocked")
+                }
+                .onFailure {
+                    emitMessage(it.localizedMessage ?: "Owner verification failed")
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun lockOwnerPanel() {
+        _ownerStepUpUnlocked.value = false
+        emitMessage("Owner Super Admin session locked")
+    }
+
+    fun updateOwnerPassword(
+        currentPassword: String,
+        newPassword: String,
+        confirmPassword: String,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            ownerRepo.updateOwnerPassword(currentPassword, newPassword, confirmPassword)
+                .onSuccess {
+                    emitMessage("Owner password updated securely")
+                    onDone()
+                }
+                .onFailure { emitMessage(it.localizedMessage ?: "Failed to update password") }
+            _isBusy.value = false
+        }
+    }
+
+    fun recoverOwnerAccount(
+        registeredMobile: String,
+        verifiedEmailInput: String,
+        verifiedChallengeId: String,
+        newPassword: String,
+        confirmPassword: String,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            ownerRepo.recoverOwnerAccount(
+                registeredMobile = registeredMobile,
+                verifiedEmailInput = verifiedEmailInput,
+                verifiedChallengeId = verifiedChallengeId,
+                newPassword = newPassword,
+                confirmPassword = confirmPassword
+            ).onSuccess {
+                _ownerStepUpUnlocked.value = true
+                clearOtpSession()
+                emitMessage("Owner account recovered and password reset!")
+                onDone()
+            }.onFailure {
+                emitMessage(it.localizedMessage ?: "Owner account recovery failed")
+            }
+            _isBusy.value = false
+        }
+    }
+
+    fun createShopkeeperWithOutlet(
+        fullName: String,
+        shopName: String,
+        mobileNumber: String,
+        verifiedChallengeId: String,
+        email: String,
+        shopAddress: String,
+        shopCategory: String,
+        profilePhotoUrl: String,
+        coverPhotoUrl: String,
+        loginId: String,
+        temporaryPassword: String,
+        accountStatus: String
+    ) {
+        if (!isAdmin.value || !_ownerStepUpUnlocked.value) {
+            emitMessage("Only the unlocked verified Owner can create shopkeeper accounts.")
+            return
+        }
+        viewModelScope.launch {
+            _isBusy.value = true
+            ownerRepo.createShopkeeperWithOutlet(
+                fullName = fullName,
+                shopName = shopName,
+                mobileNumber = mobileNumber,
+                verifiedChallengeId = verifiedChallengeId,
+                email = email,
+                shopAddress = shopAddress,
+                shopCategory = shopCategory,
+                profilePhotoUrl = profilePhotoUrl,
+                coverPhotoUrl = coverPhotoUrl,
+                loginId = loginId,
+                temporaryPassword = temporaryPassword,
+                accountStatus = accountStatus
+            ).onSuccess { res ->
+                _lastCreatedShopkeeper.value = res
+                clearOtpSession()
+                emitMessage("Shopkeeper ${res.loginId} and Outlet ${res.outletId} activated!")
+            }.onFailure {
+                emitMessage(it.localizedMessage ?: "Shopkeeper creation failed")
+            }
+            _isBusy.value = false
+        }
+    }
+
+    fun clearLastCreatedShopkeeper() {
+        _lastCreatedShopkeeper.value = null
+    }
+
+    fun updateShopkeeperStatusOwner(
+        shopkeeper: ShopkeeperAccount,
+        newAccountStatus: String,
+        newVerificationStatus: String
+    ) {
+        viewModelScope.launch {
+            ownerRepo.updateShopkeeperAccountStatusOwner(shopkeeper, newAccountStatus, newVerificationStatus)
+                .onSuccess {
+                    emitMessage("${shopkeeper.shopName} status set to $newAccountStatus")
+                }
+                .onFailure { emitMessage(it.localizedMessage ?: "Failed to update shopkeeper") }
+        }
+    }
+
+    fun resetShopkeeperTempPasswordOwner(
+        shopkeeper: ShopkeeperAccount,
+        onIssued: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            ownerRepo.resetShopkeeperTempPasswordOwner(shopkeeper)
+                .onSuccess { tempPw ->
+                    emitMessage("Temporary password rotated for ${shopkeeper.loginId}")
+                    onIssued(tempPw)
+                }
+                .onFailure { emitMessage(it.localizedMessage ?: "Failed to rotate temporary password") }
+        }
+    }
+
+    fun claimShopkeeperWithCredentials(
+        shopkeeper: ShopkeeperAccount,
+        loginIdInput: String,
+        temporaryPasswordInput: String,
+        newPasswordInput: String,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            ownerRepo.claimShopkeeperWithCredentials(
+                shopkeeper = shopkeeper,
+                loginIdInput = loginIdInput,
+                temporaryPasswordInput = temporaryPasswordInput,
+                newPasswordInput = newPasswordInput
+            ).onSuccess {
+                emitMessage("Welcome! Your Shopkeeper account & outlet are now active.")
+                _activePanel.value = AppRole.SHOPKEEPER
+                onDone()
+            }.onFailure {
+                emitMessage(it.localizedMessage ?: "Account verification failed")
+            }
+            _isBusy.value = false
+        }
+    }
+
+    fun changeShopkeeperPassword(
+        shopkeeper: ShopkeeperAccount,
+        currentPassword: String,
+        newPassword: String,
+        confirmPassword: String,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            ownerRepo.changeShopkeeperPassword(shopkeeper, currentPassword, newPassword, confirmPassword)
+                .onSuccess {
+                    emitMessage("Shopkeeper password updated")
+                    onDone()
+                }
+                .onFailure { emitMessage(it.localizedMessage ?: "Password update failed") }
             _isBusy.value = false
         }
     }

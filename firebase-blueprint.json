@@ -97,6 +97,16 @@
         "shopkeeperName": { "type": "string" },
         "mobile": { "type": "string" },
         "whatsappNumber": { "type": "string" },
+        "whatsappCountryCode": { "type": "string" },
+        "whatsappBusinessAccountId": { "type": "string" },
+        "whatsappPhoneNumberId": { "type": "string" },
+        "whatsappTemplateName": { "type": "string" },
+        "whatsappPersonalStatus": { "type": "string", "enum": ["not_configured", "pending_verification", "connected"] },
+        "whatsappGroupName": { "type": "string" },
+        "whatsappGroupId": { "type": "string" },
+        "whatsappGroupInviteLink": { "type": "string" },
+        "whatsappGroupEligible": { "type": "boolean" },
+        "whatsappGroupStatus": { "type": "string", "enum": ["not_configured", "pending_verification", "connected", "fallback_invite_only"] },
         "email": { "type": "string" },
         "address": { "type": "string" },
         "locationArea": { "type": "string" },
@@ -115,6 +125,9 @@
         "ratingAverage": { "type": "number" },
         "ratingCount": { "type": "integer" },
         "featured": { "type": "boolean" },
+        "outletId": { "type": "string" },
+        "shopkeeperId": { "type": "string" },
+        "createdByOwnerId": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -166,7 +179,7 @@
         "deliveryCity": { "type": "string" },
         "paymentMethod": { "type": "string", "enum": ["COD", "UPI", "ONLINE"] },
         "paymentStatus": { "type": "string", "enum": ["pending", "paid", "refund_requested", "refunded", "failed"] },
-        "status": { "type": "string", "enum": ["Order Placed", "Order Confirmed", "Order Accepted", "Preparing", "Ready for Pickup", "Out for Delivery", "Delivered", "Cancelled", "Refund Requested", "Refunded"] },
+        "status": { "type": "string", "enum": ["New", "Confirmed", "Processing", "Ready", "Out for Delivery", "Delivered", "Cancelled", "Rejected", "Refund Requested", "Refunded", "Order Placed", "Order Confirmed", "Order Accepted", "Preparing", "Ready for Pickup"] },
         "itemsSubtotal": { "type": "number" },
         "discountTotal": { "type": "number" },
         "deliveryCharge": { "type": "number" },
@@ -176,7 +189,11 @@
         "itemsPreview": { "type": "string" },
         "deliveryPartnerName": { "type": "string" },
         "deliveryPartnerPhone": { "type": "string" },
+        "deliveryInstructions": { "type": "string" },
         "estimatedDeliveryText": { "type": "string" },
+        "idempotencyKey": { "type": "string" },
+        "whatsappGroupDeliveryStatus": { "type": "string" },
+        "whatsappPersonalDeliveryStatus": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -252,12 +269,151 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["recipientId", "type", "title", "message", "read", "createdAt"]
+    },
+    "FavoriteProduct": {
+      "title": "FavoriteProduct",
+      "description": "Customer favorite/bookmarked product.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "productId": { "type": "string" },
+        "shopId": { "type": "string" },
+        "shopName": { "type": "string" },
+        "productName": { "type": "string" },
+        "sellingPrice": { "type": "number" },
+        "imageKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "productId", "shopId", "shopName", "productName", "sellingPrice", "createdAt"]
+    },
+    "WhatsAppLog": {
+      "title": "WhatsAppLog",
+      "description": "Independent delivery log for dual WhatsApp order notifications (Group + Personal Business).",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string" },
+        "orderNumber": { "type": "string" },
+        "shopId": { "type": "string" },
+        "shopOwnerId": { "type": "string" },
+        "shopName": { "type": "string" },
+        "customerId": { "type": "string" },
+        "destinationType": { "type": "string", "enum": ["group", "personal"] },
+        "recipientTarget": { "type": "string" },
+        "status": { "type": "string", "enum": ["queued", "sent", "delivered", "read", "failed", "fallback_manual_required"] },
+        "providerMessageId": { "type": "string" },
+        "errorMessage": { "type": "string" },
+        "attemptCount": { "type": "integer" },
+        "idempotencyKey": { "type": "string" },
+        "messagePreview": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "orderNumber", "shopId", "shopOwnerId", "shopName", "customerId", "destinationType", "recipientTarget", "status", "attemptCount", "idempotencyKey", "createdAt", "updatedAt"]
+    },
+    "OwnerAccount": {
+      "title": "OwnerAccount",
+      "description": "Single verified Owner Super Admin record with salted password hash and lockout tracking.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "fullName": { "type": "string" },
+        "verifiedMobileNumber": { "type": "string" },
+        "mobileVerified": { "type": "boolean" },
+        "email": { "type": "string" },
+        "passwordHash": { "type": "string" },
+        "role": { "type": "string", "enum": ["OWNER"] },
+        "accountStatus": { "type": "string", "enum": ["active", "locked", "suspended"] },
+        "failedLoginAttempts": { "type": "integer" },
+        "lockedUntilEpochMs": { "type": "integer" },
+        "securityTermsAccepted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "fullName", "verifiedMobileNumber", "mobileVerified", "email", "passwordHash", "role", "accountStatus", "failedLoginAttempts", "lockedUntilEpochMs", "securityTermsAccepted", "createdAt", "updatedAt"]
+    },
+    "ShopkeeperAccount": {
+      "title": "ShopkeeperAccount",
+      "description": "Owner-authorized shopkeeper credentials and outlet linkage.",
+      "type": "object",
+      "properties": {
+        "shopkeeperId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "claimedUserId": { "type": "string" },
+        "fullName": { "type": "string" },
+        "shopName": { "type": "string" },
+        "mobileNumber": { "type": "string" },
+        "verificationStatus": { "type": "string", "enum": ["pending", "verified", "rejected"] },
+        "email": { "type": "string" },
+        "shopAddress": { "type": "string" },
+        "shopCategory": { "type": "string" },
+        "profilePhotoUrl": { "type": "string" },
+        "coverPhotoUrl": { "type": "string" },
+        "loginId": { "type": "string" },
+        "passwordHash": { "type": "string" },
+        "mustChangePassword": { "type": "boolean" },
+        "outletId": { "type": "string" },
+        "outletUrl": { "type": "string" },
+        "accountStatus": { "type": "string", "enum": ["pending", "active", "suspended", "deactivated"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopkeeperId", "ownerId", "claimedUserId", "fullName", "shopName", "mobileNumber", "verificationStatus", "shopAddress", "shopCategory", "loginId", "passwordHash", "mustChangePassword", "outletId", "outletUrl", "accountStatus", "createdAt", "updatedAt"]
+    },
+    "OtpChallenge": {
+      "title": "OtpChallenge",
+      "description": "Hashed mobile OTP verification challenge with expiry and attempt lockout.",
+      "type": "object",
+      "properties": {
+        "challengeId": { "type": "string" },
+        "actorUid": { "type": "string" },
+        "targetMobile": { "type": "string" },
+        "purpose": { "type": "string", "enum": ["OWNER_ACTIVATION", "SHOPKEEPER_VERIFICATION", "OWNER_RECOVERY"] },
+        "otpHash": { "type": "string" },
+        "expiresAtEpochMs": { "type": "integer" },
+        "attemptCount": { "type": "integer" },
+        "maxAttempts": { "type": "integer" },
+        "verified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["challengeId", "actorUid", "targetMobile", "purpose", "otpHash", "expiresAtEpochMs", "attemptCount", "maxAttempts", "verified", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable security and authorization audit log entry.",
+      "type": "object",
+      "properties": {
+        "logId": { "type": "string" },
+        "actorId": { "type": "string" },
+        "actorRole": { "type": "string", "enum": ["OWNER", "SHOPKEEPER", "CUSTOMER", "SYSTEM"] },
+        "action": { "type": "string" },
+        "targetAccountId": { "type": "string" },
+        "securityEventDetails": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["logId", "actorId", "actorRole", "action", "targetAccountId", "securityEventDetails", "timestamp"]
     }
   },
   "firestore": {
     "/admins/{userId}": {
       "schema": { "$ref": "#/entities/AdminRecord" },
       "description": "Super Admin authorization records."
+    },
+    "/owners/{ownerDocId}": {
+      "schema": { "$ref": "#/entities/OwnerAccount" },
+      "description": "Singleton primary Owner Super Admin account."
+    },
+    "/shopkeepers/{shopkeeperId}": {
+      "schema": { "$ref": "#/entities/ShopkeeperAccount" },
+      "description": "Owner-authorized shopkeeper accounts linked to outlets."
+    },
+    "/otp_challenges/{challengeId}": {
+      "schema": { "$ref": "#/entities/OtpChallenge" },
+      "description": "Hashed OTP challenges for owner/shopkeeper mobile verification."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable security audit logs."
     },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
@@ -302,6 +458,14 @@
     "/notifications/{notificationId}": {
       "schema": { "$ref": "#/entities/NotificationRecord" },
       "description": "Order, shop, and promotional notifications."
+    },
+    "/users/{userId}/favorites/{productId}": {
+      "schema": { "$ref": "#/entities/FavoriteProduct" },
+      "description": "Customer favorite products."
+    },
+    "/whatsapp_logs/{logId}": {
+      "schema": { "$ref": "#/entities/WhatsAppLog" },
+      "description": "Dual WhatsApp order notification logs."
     }
   }
 }

@@ -70,7 +70,9 @@ import com.example.data.model.Order
 import com.example.data.model.OrderItem
 import com.example.data.model.PaymentRecord
 import com.example.data.model.Shop
+import com.example.data.model.ShopkeeperAccount
 import com.example.data.model.UserProfile
+import com.example.data.model.WhatsAppLog
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.GoldContainer
@@ -80,6 +82,7 @@ import java.net.URLEncoder
 @Composable
 fun CustomerOrdersScreen(
     orders: List<Order>,
+    whatsappLogs: List<WhatsAppLog> = emptyList(),
     onLoadOrderItems: suspend (String) -> List<OrderItem>,
     onCancelOrder: (Order) -> Unit,
     onRequestRefund: (Order) -> Unit,
@@ -192,11 +195,35 @@ fun CustomerOrdersScreen(
                             HorizontalDivider()
                         }
                         Text("Address: ${order.deliveryAddressText}, ${order.deliveryCity}", style = MaterialTheme.typography.bodySmall)
+                        if (order.deliveryInstructions.isNotBlank()) {
+                            Text(
+                                "Instructions: ${order.deliveryInstructions}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         Text(
                             "Subtotal ${BillingCalculator.formatInr(order.itemsSubtotal)} + Delivery ${BillingCalculator.formatInr(order.deliveryCharge)} + Tax ${BillingCalculator.formatInr(order.taxAmount)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        val groupStatus = whatsappLogs.firstOrNull {
+                            it.orderId == order.id && it.destinationType == "group"
+                        }?.status ?: order.whatsappGroupDeliveryStatus
+                        val personalStatus = whatsappLogs.firstOrNull {
+                            it.orderId == order.id && it.destinationType == "personal"
+                        }?.status ?: order.whatsappPersonalDeliveryStatus
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("WA Group:", style = MaterialTheme.typography.labelSmall)
+                            StatusPill(status = groupStatus)
+                            Spacer(Modifier.width(4.dp))
+                            Text("Personal:", style = MaterialTheme.typography.labelSmall)
+                            StatusPill(status = personalStatus)
+                        }
                         if (order.deliveryPartnerName.isNotBlank()) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Filled.LocalShipping, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
@@ -217,7 +244,7 @@ fun CustomerOrdersScreen(
                                 OutlinedButton(
                                     onClick = {
                                         val msg = URLEncoder.encode(BillingCalculator.formatWhatsAppOrderMessage(order, lineItems), "UTF-8")
-                                        val digits = order.shopWhatsapp.filter { it.isDigit() }
+                                        val digits = BillingCalculator.formatE164PhoneDigits("+91", order.shopWhatsapp)
                                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits?text=$msg")))
                                     },
                                     modifier = Modifier.weight(1f)
@@ -227,7 +254,7 @@ fun CustomerOrdersScreen(
                                     Text("WhatsApp")
                                 }
                             }
-                            if (order.status in listOf("Order Placed", "Order Confirmed")) {
+                            if (order.status in MarketplaceConstants.CUSTOMER_CANCELLABLE_STATUSES) {
                                 OutlinedButton(
                                     onClick = { onCancelOrder(order) },
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
@@ -252,11 +279,10 @@ fun CustomerOrdersScreen(
 }
 
 private fun orderStatusProgress(status: String): Float = when (status) {
-    "Order Placed" -> 0.15f
-    "Order Confirmed" -> 0.30f
-    "Order Accepted" -> 0.45f
-    "Preparing" -> 0.60f
-    "Ready for Pickup" -> 0.75f
+    "New", "Order Placed" -> 0.15f
+    "Confirmed", "Order Confirmed", "Order Accepted" -> 0.35f
+    "Processing", "Preparing" -> 0.55f
+    "Ready", "Ready for Pickup" -> 0.75f
     "Out for Delivery" -> 0.90f
     "Delivered" -> 1.0f
     else -> -1f
@@ -268,13 +294,14 @@ fun CustomerProfileScreen(
     addresses: List<DeliveryAddress>,
     payments: List<PaymentRecord>,
     invitedShops: List<Shop>,
+    invitedShopkeepers: List<ShopkeeperAccount> = emptyList(),
     hasShop: Boolean,
     isAdmin: Boolean,
     onUpdateProfile: (String, String, String, String?) -> Unit,
     onSaveAddress: (DeliveryAddress) -> Unit,
     onDeleteAddress: (String) -> Unit,
     onClaimShop: (Shop) -> Unit,
-    onRegisterNewShop: (Shop) -> Unit,
+    onClaimShopkeeperWithCredentials: (ShopkeeperAccount, String, String, String, () -> Unit) -> Unit = { _, _, _, _, _ -> },
     onOpenShopStudio: () -> Unit,
     onOpenAdminConsole: () -> Unit,
     onOpenWebsite: () -> Unit = {},
@@ -283,7 +310,7 @@ fun CustomerProfileScreen(
     val context = LocalContext.current
     var showEditProfile by remember { mutableStateOf(false) }
     var showAddAddress by remember { mutableStateOf(false) }
-    var showRegisterShop by remember { mutableStateOf(false) }
+    var claimingShopkeeper by remember { mutableStateOf<ShopkeeperAccount?>(null) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -332,8 +359,32 @@ fun CustomerProfileScreen(
             }
         }
 
-        // Invited Shopkeeper Claim Banner
-        items(invitedShops, key = { "inv_${it.id}" }) { invited ->
+        // Owner-Provisioned Shopkeeper Credential Invitation Banner
+        items(invitedShopkeepers, key = { "inv_sk_${it.shopkeeperId}" }) { sk ->
+            Card(
+                colors = CardDefaults.cardColors(containerColor = GoldContainer),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Owner Authorized Your Outlet: ${sk.shopName}",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = OnGoldContainer
+                    )
+                    Text(
+                        "Login ID: ${sk.loginId} • Outlet: ${sk.outletUrl}. Verify your temporary password to activate.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = OnGoldContainer
+                    )
+                    Button(onClick = { claimingShopkeeper = sk }) {
+                        Text("Verify Credentials & Activate Outlet")
+                    }
+                }
+            }
+        }
+
+        // Legacy Invited Shopkeeper Claim Banner
+        items(invitedShops.filter { s -> invitedShopkeepers.none { it.outletId == s.id } }, key = { "inv_${it.id}" }) { invited ->
             Card(
                 colors = CardDefaults.cardColors(containerColor = GoldContainer),
                 modifier = Modifier.fillMaxWidth()
@@ -345,7 +396,7 @@ fun CustomerProfileScreen(
                         color = OnGoldContainer
                     )
                     Text(
-                        "Admin pre-created your outlet (${invited.outletUrl}). Activate your Shopkeeper Studio now.",
+                        "Owner pre-created your outlet (${invited.outletUrl}). Activate your Shopkeeper Studio now.",
                         style = MaterialTheme.typography.bodySmall,
                         color = OnGoldContainer
                     )
@@ -363,24 +414,25 @@ fun CustomerProfileScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Marketplace Partner & Admin Access", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                    Text("Marketplace Partner & Owner Access", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                    if (!hasShop && invitedShopkeepers.isEmpty() && invitedShops.isEmpty() && !isAdmin) {
+                        Text(
+                            text = "New shopkeeper accounts and digital outlets are exclusively authorized by the Majhuwa Mart Owner.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (hasShop) {
+                        if (hasShop || invitedShops.isNotEmpty() || invitedShopkeepers.isNotEmpty()) {
                             Button(onClick = onOpenShopStudio, modifier = Modifier.weight(1f)) {
                                 Icon(Icons.Filled.Storefront, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("Shop Studio")
                             }
-                        } else {
-                            OutlinedButton(onClick = { showRegisterShop = true }, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Filled.Storefront, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Open Your Shop")
-                            }
                         }
                         if (isAdmin) {
                             Button(onClick = onOpenAdminConsole, modifier = Modifier.weight(1f)) {
-                                Text("Super Admin")
+                                Text("Owner Super Admin")
                             }
                         }
                     }
@@ -570,16 +622,15 @@ fun CustomerProfileScreen(
         )
     }
 
-    if (showRegisterShop) {
-        ShopRegistrationDialog(
-            isAdminMode = false,
-            defaultOwnerName = userProfile?.fullName.orEmpty(),
-            defaultEmail = userProfile?.email.orEmpty(),
-            defaultMobile = userProfile?.phone.orEmpty(),
-            onDismiss = { showRegisterShop = false },
-            onSave = { shop ->
-                onRegisterNewShop(shop)
-                showRegisterShop = false
+    val targetSk = claimingShopkeeper
+    if (targetSk != null) {
+        ShopkeeperCredentialClaimDialog(
+            shopkeeper = targetSk,
+            onDismiss = { claimingShopkeeper = null },
+            onSubmit = { loginId, tempPw, newPw ->
+                onClaimShopkeeperWithCredentials(targetSk, loginId, tempPw, newPw) {
+                    claimingShopkeeper = null
+                }
             }
         )
     }

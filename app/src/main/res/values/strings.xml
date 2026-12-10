@@ -6,5 +6,5 @@
     <string name="search_placeholder">Search shops, products, brands…</string>
     <string name="panel_customer">Marketplace</string>
     <string name="panel_shopkeeper">Shop Studio</string>
-    <string name="panel_admin">Super Admin</string>
+    <string name="panel_admin">Owner Panel</string>
 </resources>

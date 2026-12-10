@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -46,10 +47,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -74,36 +75,47 @@ import com.example.data.model.Order
 import com.example.data.model.Product
 import com.example.data.model.Shop
 import com.example.data.model.ShopLayoutStyle
+import com.example.data.model.ShopkeeperAccount
 import com.example.data.model.UserProfile
+import com.example.data.model.WhatsAppLog
+import com.example.data.security.SecurityAuthHelper
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.ImagePickerSection
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.parseHexColor
 import java.net.URLEncoder
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 
 @Composable
 fun ShopkeeperPanelScreen(
     myShops: List<Shop>,
     invitedShops: List<Shop>,
+    invitedShopkeepers: List<ShopkeeperAccount> = emptyList(),
+    claimedShopkeepers: List<ShopkeeperAccount> = emptyList(),
     myProducts: List<Product>,
     myOrders: List<Order>,
+    whatsappLogs: List<WhatsAppLog> = emptyList(),
     categories: List<CategoryItem>,
     userProfile: UserProfile?,
     onClaimInvitedShop: (Shop) -> Unit,
-    onRegisterShop: (Shop) -> Unit,
+    onClaimShopkeeperWithCredentials: (ShopkeeperAccount, String, String, String, () -> Unit) -> Unit = { _, _, _, _, _ -> },
+    onChangeShopkeeperPassword: (ShopkeeperAccount, String, String, String, () -> Unit) -> Unit = { _, _, _, _, _ -> },
     onUpdateShop: (Shop) -> Unit,
     onSaveProduct: (Product, Boolean) -> Unit,
     onDeleteProduct: (String) -> Unit,
-    onUpdateOrderStatus: (Order, String, String?, String?) -> Unit
+    onUpdateOrderStatus: (Order, String, String?, String?) -> Unit,
+    onRetryWhatsAppLog: (WhatsAppLog) -> Unit = {}
 ) {
     val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
-    var showShopForm by remember { mutableStateOf(false) }
+    var claimingShopkeeper by remember { mutableStateOf<ShopkeeperAccount?>(null) }
+    var showChangePassword by remember { mutableStateOf(false) }
     var editingProduct by remember { mutableStateOf<Product?>(null) }
     var showNewProductDialog by remember { mutableStateOf(false) }
     var deliveryOrderTarget by remember { mutableStateOf<Order?>(null) }
 
     val activeShop = myShops.firstOrNull()
+    val claimedAccount = claimedShopkeepers.firstOrNull()
 
     if (activeShop == null) {
         LazyColumn(
@@ -111,7 +123,32 @@ fun ShopkeeperPanelScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            items(invitedShops, key = { it.id }) { invited ->
+            items(invitedShopkeepers, key = { it.shopkeeperId }) { sk ->
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Owner-Authorized Outlet Ready: ${sk.shopName}",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                        )
+                        Text(
+                            "Shopkeeper: ${sk.fullName} • Login ID: ${sk.loginId}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Text(
+                            "Outlet URL: ${sk.outletUrl} • Status: ${sk.accountStatus}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Button(onClick = { claimingShopkeeper = sk }) {
+                            Text("Verify Credentials & Activate Outlet")
+                        }
+                    }
+                }
+            }
+            items(invitedShops.filter { s -> invitedShopkeepers.none { it.outletId == s.id } }, key = { it.id }) { invited ->
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
                     modifier = Modifier.fillMaxWidth()
@@ -127,23 +164,20 @@ fun ShopkeeperPanelScreen(
             }
             item {
                 EmptyStateView(
-                    title = "Launch Your Storefront on Majhuwa Mart",
-                    subtitle = "Create your independent digital outlet, upload products with multiple photos, and receive instant orders.",
-                    actionLabel = "Register New Shop",
-                    onAction = { showShopForm = true }
+                    title = "Owner-Authorized Shopkeeper Access Only",
+                    subtitle = "Only the single verified Majhuwa Mart Owner can register and authorize new shopkeeper accounts and outlets. Ask the Owner to invite your Gmail and issue your Login ID."
                 )
             }
         }
-        if (showShopForm) {
-            ShopRegistrationDialog(
-                isAdminMode = false,
-                defaultOwnerName = userProfile?.fullName.orEmpty(),
-                defaultEmail = userProfile?.email.orEmpty(),
-                defaultMobile = userProfile?.phone.orEmpty(),
-                onDismiss = { showShopForm = false },
-                onSave = {
-                    onRegisterShop(it)
-                    showShopForm = false
+        val targetSk = claimingShopkeeper
+        if (targetSk != null) {
+            ShopkeeperCredentialClaimDialog(
+                shopkeeper = targetSk,
+                onDismiss = { claimingShopkeeper = null },
+                onSubmit = { loginId, tempPw, newPw ->
+                    onClaimShopkeeperWithCredentials(targetSk, loginId, tempPw, newPw) {
+                        claimingShopkeeper = null
+                    }
                 }
             )
         }
@@ -153,10 +187,10 @@ fun ShopkeeperPanelScreen(
     val shopProducts = remember(myProducts, activeShop.id) { myProducts.filter { it.shopId == activeShop.id } }
     val shopOrders = remember(myOrders, activeShop.id) { myOrders.filter { it.shopId == activeShop.id } }
     val totalRevenue = remember(shopOrders) {
-        shopOrders.filter { it.status !in listOf("Cancelled", "Refunded") }.sumOf { it.finalAmount }
+        shopOrders.filter { it.status !in MarketplaceConstants.TERMINAL_ORDER_STATUSES }.sumOf { it.finalAmount }
     }
     val pendingOrderCount = remember(shopOrders) {
-        shopOrders.count { it.status !in listOf("Delivered", "Cancelled", "Refunded") }
+        shopOrders.count { it.status != "Delivered" && it.status !in MarketplaceConstants.TERMINAL_ORDER_STATUSES }
     }
 
     Scaffold(
@@ -194,11 +228,12 @@ fun ShopkeeperPanelScreen(
                 }
             }
 
-            TabRow(selectedTabIndex = selectedTab) {
+            ScrollableTabRow(selectedTabIndex = selectedTab, edgePadding = 12.dp) {
                 Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Overview") })
                 Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Products (${shopProducts.size})") })
                 Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("Orders (${shopOrders.size})") })
-                Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text("Storefront") })
+                Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text("WhatsApp") })
+                Tab(selected = selectedTab == 4, onClick = { selectedTab = 4 }, text = { Text("Storefront") })
             }
 
             when (selectedTab) {
@@ -267,6 +302,33 @@ fun ShopkeeperPanelScreen(
                                     } else {
                                         lowStock.forEach { p ->
                                             Text("• ${p.name}: only ${p.stock} left", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (claimedAccount != null) {
+                            item {
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("Shopkeeper Credentials", style = MaterialTheme.typography.titleSmall)
+                                            Text(
+                                                "Login ID: ${claimedAccount.loginId} • Scoped strictly to ${activeShop.shopName}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        OutlinedButton(onClick = { showChangePassword = true }) {
+                                            Text("Change Password")
                                         }
                                     }
                                 }
@@ -364,8 +426,32 @@ fun ShopkeeperPanelScreen(
                                             color = MaterialTheme.colorScheme.primary
                                         )
                                         Text("Deliver to: ${order.deliveryAddressText}, ${order.deliveryCity}", style = MaterialTheme.typography.bodySmall)
+                                        if (order.deliveryInstructions.isNotBlank()) {
+                                            Text(
+                                                "Instructions: ${order.deliveryInstructions}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        val groupStatus = whatsappLogs.firstOrNull {
+                                            it.orderId == order.id && it.destinationType == "group"
+                                        }?.status ?: order.whatsappGroupDeliveryStatus
+                                        val personalStatus = whatsappLogs.firstOrNull {
+                                            it.orderId == order.id && it.destinationType == "personal"
+                                        }?.status ?: order.whatsappPersonalDeliveryStatus
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text("Group:", style = MaterialTheme.typography.labelSmall)
+                                            StatusPill(status = groupStatus)
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Personal:", style = MaterialTheme.typography.labelSmall)
+                                            StatusPill(status = personalStatus)
+                                        }
 
-                                        if (order.status !in listOf("Cancelled", "Refunded")) {
+                                        if (order.status !in MarketplaceConstants.TERMINAL_ORDER_STATUSES) {
                                             Row(
                                                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -385,22 +471,45 @@ fun ShopkeeperPanelScreen(
                                                 }
                                             }
                                         }
-                                        OutlinedButton(
-                                            onClick = {
-                                                val msg = URLEncoder.encode(
-                                                    "Hello ${order.customerName}, update for your Majhuwa Mart order ${order.orderNumber} from ${order.shopName}: Status is now ${order.status}.",
-                                                    "UTF-8"
-                                                )
-                                                val digits = order.customerPhone.filter { it.isDigit() }
-                                                if (digits.isNotBlank()) {
-                                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits?text=$msg")))
-                                                }
-                                            },
-                                            modifier = Modifier.fillMaxWidth()
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Icon(Icons.Filled.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(6.dp))
-                                            Text("Notify Customer on WhatsApp")
+                                            OutlinedButton(
+                                                onClick = {
+                                                    val msg = URLEncoder.encode(
+                                                        "Hello ${order.customerName}, update for your Majhuwa Mart order ${order.orderNumber} from ${order.shopName}: Status is now ${order.status}.",
+                                                        "UTF-8"
+                                                    )
+                                                    val digits = BillingCalculator.formatE164PhoneDigits(activeShop.whatsappCountryCode, order.customerPhone)
+                                                    if (digits.isNotBlank()) {
+                                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits?text=$msg")))
+                                                    }
+                                                },
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Icon(Icons.Filled.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("Notify")
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    val invoice = BillingCalculator.formatWhatsAppOrderMessage(
+                                                        order = order,
+                                                        shopkeeperName = activeShop.shopkeeperName
+                                                    )
+                                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                                        type = "text/plain"
+                                                        putExtra(Intent.EXTRA_TEXT, invoice)
+                                                    }
+                                                    context.startActivity(Intent.createChooser(shareIntent, "Share Order Invoice"))
+                                                },
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("Share Invoice")
+                                            }
                                         }
                                     }
                                 }
@@ -410,6 +519,15 @@ fun ShopkeeperPanelScreen(
                 }
 
                 3 -> {
+                    ShopkeeperWhatsAppTab(
+                        shop = activeShop,
+                        logs = whatsappLogs,
+                        onSaveDualWhatsApp = onUpdateShop,
+                        onRetryLog = onRetryWhatsAppLog
+                    )
+                }
+
+                4 -> {
                     ShopBrandingEditorTab(
                         shop = activeShop,
                         categories = categories,
@@ -470,6 +588,56 @@ fun ShopkeeperPanelScreen(
             },
             dismissButton = {
                 TextButton(onClick = { deliveryOrderTarget = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showChangePassword && claimedAccount != null) {
+        var currentPw by remember { mutableStateOf("") }
+        var newPw by remember { mutableStateOf("") }
+        var confirmPw by remember { mutableStateOf("") }
+        val pwCheck = remember(newPw) { SecurityAuthHelper.validateStrongPassword(newPw) }
+        AlertDialog(
+            onDismissRequest = { showChangePassword = false },
+            title = { Text("Change Shopkeeper Password") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = currentPw,
+                        onValueChange = { currentPw = it },
+                        label = { Text("Current Password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = newPw,
+                        onValueChange = { newPw = it },
+                        label = { Text("New Strong Password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true
+                    )
+                    Text(pwCheck.message, style = MaterialTheme.typography.labelSmall)
+                    OutlinedTextField(
+                        value = confirmPw,
+                        onValueChange = { confirmPw = it },
+                        label = { Text("Confirm New Password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onChangeShopkeeperPassword(claimedAccount, currentPw, newPw, confirmPw) {
+                            showChangePassword = false
+                        }
+                    },
+                    enabled = currentPw.isNotBlank() && pwCheck.valid && newPw == confirmPw
+                ) { Text("Update Password") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showChangePassword = false }) { Text("Cancel") }
             }
         )
     }
@@ -671,6 +839,99 @@ fun ShopRegistrationDialog(
                 }
             ) {
                 Text(if (isAdminMode) "Create Outlet" else "Submit Application")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+fun ShopkeeperCredentialClaimDialog(
+    shopkeeper: ShopkeeperAccount,
+    onDismiss: () -> Unit,
+    onSubmit: (String, String, String) -> Unit
+) {
+    var loginId by remember { mutableStateOf(shopkeeper.loginId) }
+    var tempPassword by remember { mutableStateOf("") }
+    var newPassword by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+    val passwordValidation = remember(newPassword) { SecurityAuthHelper.validateStrongPassword(newPassword) }
+    val canSubmit = loginId.isNotBlank() &&
+        tempPassword.isNotBlank() &&
+        passwordValidation.valid &&
+        newPassword == confirmPassword
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Activate ${shopkeeper.shopName}") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Enter the Shopkeeper Login ID & Temporary Password issued by the Majhuwa Mart Owner, then set your personal password.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "Shopkeeper ID: ${shopkeeper.shopkeeperId} • Outlet ID: ${shopkeeper.outletId}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                OutlinedTextField(
+                    value = loginId,
+                    onValueChange = { loginId = it },
+                    label = { Text("Shopkeeper Login ID *") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = tempPassword,
+                    onValueChange = { tempPassword = it },
+                    label = { Text("Owner-Issued Temporary Password *") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = newPassword,
+                    onValueChange = { newPassword = it },
+                    label = { Text("Create Permanent Password *") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    isError = newPassword.isNotEmpty() && !passwordValidation.valid,
+                    supportingText = if (newPassword.isNotEmpty() && !passwordValidation.valid) {
+                        { Text(passwordValidation.message) }
+                    } else {
+                        null
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = confirmPassword,
+                    onValueChange = { confirmPassword = it },
+                    label = { Text("Confirm Permanent Password *") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    isError = confirmPassword.isNotEmpty() && confirmPassword != newPassword,
+                    supportingText = if (confirmPassword.isNotEmpty() && confirmPassword != newPassword) {
+                        { Text("Passwords do not match") }
+                    } else {
+                        null
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSubmit(loginId.trim(), tempPassword, newPassword) },
+                enabled = canSubmit
+            ) {
+                Text("Verify & Activate")
             }
         },
         dismissButton = {

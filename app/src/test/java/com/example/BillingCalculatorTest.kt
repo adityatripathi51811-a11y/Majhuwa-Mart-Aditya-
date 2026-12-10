@@ -104,7 +104,7 @@ class BillingCalculatorTest {
     }
 
     @Test
-    fun `whatsapp invoice formatting contains order number, items, and final amount`() {
+    fun `whatsapp invoice formatting contains exact template sections, numbered items, and grand total`() {
         val order = Order(
             orderNumber = "MM-20261205-4421",
             customerName = "Rohan Sharma",
@@ -112,9 +112,12 @@ class BillingCalculatorTest {
             shopName = "Aditya Kirana Store",
             deliveryAddressText = "Ward 4, Main Road",
             deliveryCity = "Majhuwa",
+            deliveryInstructions = "Ring the bell twice",
             paymentMethod = "UPI",
             paymentStatus = "paid",
+            status = "New",
             itemsSubtotal = 320.0,
+            discountTotal = 40.0,
             deliveryCharge = 0.0,
             taxAmount = 16.0,
             finalAmount = 336.0,
@@ -123,10 +126,18 @@ class BillingCalculatorTest {
         val items = listOf(
             OrderItem(productName = "Basmati Rice", unit = "1 kg", quantity = 2L, lineTotal = 320.0)
         )
-        val message = BillingCalculator.formatWhatsAppOrderMessage(order, items)
+        val message = BillingCalculator.formatWhatsAppOrderMessage(order, items, "Aditya Tripathi")
+        assertTrue(message.contains("MAJHUWA MART"))
+        assertTrue(message.contains("NEW CUSTOMER ORDER"))
         assertTrue(message.contains("MM-20261205-4421"))
         assertTrue(message.contains("Aditya Kirana Store"))
-        assertTrue(message.contains("Basmati Rice (1 kg) x2"))
-        assertTrue(message.contains("₹336"))
+        assertTrue(message.contains("Aditya Tripathi"))
+        assertTrue(message.contains("1. Basmati Rice (1 kg) x2 - ₹320"))
+        assertTrue(message.contains("GRAND TOTAL: ₹336"))
+        assertTrue(message.contains("ORDER STATUS: NEW ORDER"))
+        assertTrue(message.contains("Ring the bell twice"))
+
+        assertEquals("919876543210", BillingCalculator.formatE164PhoneDigits("+91", "98765 43210"))
+        assertEquals("919876543210", BillingCalculator.formatE164PhoneDigits("+91", "919876543210"))
     }
 }

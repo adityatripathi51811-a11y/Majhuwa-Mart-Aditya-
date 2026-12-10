@@ -251,16 +251,26 @@ class MarketplaceCatalogRepository(
         isAdminCreating: Boolean
     ): Result<String> = try {
         val uid = requireUid()
+        if (!isAdminCreating) {
+            throw SecurityException("Only the verified Majhuwa Mart Owner can register and authorize new outlets.")
+        }
         val slug = BillingCalculator.slugifyShopName(shop.shopName)
         val docRef = db.collection("shops").document()
-        val ownerId = if (isAdminCreating && shop.ownerId.isNotBlank()) {
-            shop.ownerId
-        } else if (isAdminCreating) {
-            "unclaimed"
-        } else {
-            uid
+        val ownerId = if (shop.ownerId.isNotBlank()) shop.ownerId else "unclaimed"
+        val status = shop.status.ifBlank { "approved" }
+        val personalStatus = when (shop.whatsappPersonalStatus) {
+            "connected", "pending_verification", "not_configured" -> shop.whatsappPersonalStatus
+            else -> if (shop.whatsappNumber.isNotBlank()) "pending_verification" else "not_configured"
         }
-        val status = if (isAdminCreating) shop.status.ifBlank { "approved" } else "pending"
+        val groupStatus = when (shop.whatsappGroupStatus) {
+            "connected", "pending_verification", "fallback_invite_only", "not_configured" -> shop.whatsappGroupStatus
+            else -> when {
+                shop.whatsappGroupId.isNotBlank() && shop.whatsappGroupEligible -> "connected"
+                shop.whatsappGroupInviteLink.isNotBlank() -> "fallback_invite_only"
+                shop.whatsappGroupName.isNotBlank() -> "pending_verification"
+                else -> "not_configured"
+            }
+        }
         val payload = mapOf(
             "ownerId" to ownerId,
             "invitedEmail" to shop.invitedEmail.trim().takeIf { it.isNotBlank() },
@@ -270,6 +280,16 @@ class MarketplaceCatalogRepository(
             "shopkeeperName" to shop.shopkeeperName.trim().take(120),
             "mobile" to shop.mobile.trim().take(25),
             "whatsappNumber" to shop.whatsappNumber.ifBlank { shop.mobile }.trim().take(25),
+            "whatsappCountryCode" to shop.whatsappCountryCode.ifBlank { "+91" }.trim().take(12),
+            "whatsappBusinessAccountId" to shop.whatsappBusinessAccountId.trim().takeIf { it.isNotBlank() }?.take(120),
+            "whatsappPhoneNumberId" to shop.whatsappPhoneNumberId.trim().takeIf { it.isNotBlank() }?.take(120),
+            "whatsappTemplateName" to shop.whatsappTemplateName.ifBlank { "majhuwa_new_order_alert" }.trim().take(120),
+            "whatsappPersonalStatus" to personalStatus,
+            "whatsappGroupName" to shop.whatsappGroupName.trim().takeIf { it.isNotBlank() }?.take(120),
+            "whatsappGroupId" to shop.whatsappGroupId.trim().takeIf { it.isNotBlank() }?.take(160),
+            "whatsappGroupInviteLink" to shop.whatsappGroupInviteLink.trim().takeIf { it.isNotBlank() }?.take(300),
+            "whatsappGroupEligible" to shop.whatsappGroupEligible,
+            "whatsappGroupStatus" to groupStatus,
             "email" to shop.email.trim().takeIf { it.isNotBlank() },
             "address" to shop.address.trim().take(250),
             "locationArea" to shop.locationArea.ifBlank { "Majhuwa Chowk" }.take(100),
@@ -287,7 +307,10 @@ class MarketplaceCatalogRepository(
             "estimatedDeliveryMins" to shop.estimatedDeliveryMins.coerceIn(5L, 1440L),
             "ratingAverage" to shop.ratingAverage.coerceIn(0.0, 5.0),
             "ratingCount" to shop.ratingCount.coerceAtLeast(0L),
-            "featured" to if (isAdminCreating) shop.featured else false,
+            "featured" to shop.featured,
+            "outletId" to shop.outletId.ifBlank { docRef.id },
+            "shopkeeperId" to shop.shopkeeperId.takeIf { it.isNotBlank() },
+            "createdByOwnerId" to shop.createdByOwnerId.ifBlank { uid },
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp()
         ).filterValues { it != null } as Map<String, Any>
@@ -304,11 +327,32 @@ class MarketplaceCatalogRepository(
     suspend fun updateShopProfile(shop: Shop): Result<Unit> = try {
         requireUid()
         require(shop.id.isNotBlank()) { "Shop ID required" }
+        val resolvedPersonalStatus = when {
+            shop.whatsappNumber.isBlank() -> "not_configured"
+            shop.whatsappBusinessAccountId.isNotBlank() && shop.whatsappPhoneNumberId.isNotBlank() -> "connected"
+            else -> "pending_verification"
+        }
+        val resolvedGroupStatus = when {
+            shop.whatsappGroupId.isNotBlank() && shop.whatsappGroupEligible -> "connected"
+            shop.whatsappGroupInviteLink.isNotBlank() -> "fallback_invite_only"
+            shop.whatsappGroupName.isNotBlank() -> "pending_verification"
+            else -> "not_configured"
+        }
         val payload = mapOf(
             "shopName" to shop.shopName.trim().take(120),
             "shopkeeperName" to shop.shopkeeperName.trim().take(120),
             "mobile" to shop.mobile.trim().take(25),
             "whatsappNumber" to shop.whatsappNumber.ifBlank { shop.mobile }.trim().take(25),
+            "whatsappCountryCode" to shop.whatsappCountryCode.ifBlank { "+91" }.trim().take(12),
+            "whatsappBusinessAccountId" to shop.whatsappBusinessAccountId.trim().take(120),
+            "whatsappPhoneNumberId" to shop.whatsappPhoneNumberId.trim().take(120),
+            "whatsappTemplateName" to shop.whatsappTemplateName.ifBlank { "majhuwa_new_order_alert" }.trim().take(120),
+            "whatsappPersonalStatus" to resolvedPersonalStatus,
+            "whatsappGroupName" to shop.whatsappGroupName.trim().take(120),
+            "whatsappGroupId" to shop.whatsappGroupId.trim().take(160),
+            "whatsappGroupInviteLink" to shop.whatsappGroupInviteLink.trim().take(300),
+            "whatsappGroupEligible" to shop.whatsappGroupEligible,
+            "whatsappGroupStatus" to resolvedGroupStatus,
             "email" to shop.email.trim().take(200),
             "address" to shop.address.trim().take(250),
             "locationArea" to shop.locationArea.ifBlank { "Majhuwa Chowk" }.take(100),
@@ -621,7 +665,18 @@ class MarketplaceCatalogRepository(
 
         shops.forEach { s ->
             val id = s["id"] as String
-            val data = s.filterKeys { it != "id" } + mapOf("createdAt" to now, "updatedAt" to now)
+            val slug = s["slug"] as String
+            val shopName = s["shopName"] as String
+            val dualDefaults = mapOf(
+                "whatsappCountryCode" to "+91",
+                "whatsappTemplateName" to "majhuwa_new_order_alert",
+                "whatsappPersonalStatus" to "pending_verification",
+                "whatsappGroupName" to "$shopName Orders Group",
+                "whatsappGroupInviteLink" to "https://chat.whatsapp.com/majhuwa-$slug",
+                "whatsappGroupEligible" to false,
+                "whatsappGroupStatus" to "fallback_invite_only"
+            )
+            val data = s.filterKeys { it != "id" } + dualDefaults + mapOf("createdAt" to now, "updatedAt" to now)
             batch.set(db.collection("shops").document(id), data)
         }
 

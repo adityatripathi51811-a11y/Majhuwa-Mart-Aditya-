@@ -81,6 +81,7 @@ import com.example.data.model.Product
 import com.example.data.model.Shop
 import com.example.data.repository.MarketplaceCatalogRepository
 import com.example.data.repository.MarketplaceOrderRepository
+import com.example.data.repository.OwnerSecurityRepository
 import com.example.ui.components.MajhuwaTopBar
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CartAndCheckoutScreen
@@ -175,6 +176,7 @@ private fun SignedInMarketplaceShell(
                 MarketplaceViewModel(
                     catalogRepo = MarketplaceCatalogRepository(db),
                     orderRepo = MarketplaceOrderRepository(db),
+                    ownerRepo = OwnerSecurityRepository(db),
                     currentUserId = firebaseUser.uid,
                     currentUserEmail = firebaseUser.email.orEmpty()
                 )
@@ -219,6 +221,21 @@ private fun SignedInMarketplaceShell(
     val allOrdersAdmin by viewModel.allOrdersAdmin.collectAsStateWithLifecycle()
     val allUsersAdmin by viewModel.allUsersAdmin.collectAsStateWithLifecycle()
     val allPaymentsAdmin by viewModel.allPaymentsAdmin.collectAsStateWithLifecycle()
+    val favoriteProductIds by viewModel.favoriteProductIds.collectAsStateWithLifecycle()
+    val favoritesOnly by viewModel.favoritesOnly.collectAsStateWithLifecycle()
+    val customerWhatsAppLogs by viewModel.customerWhatsAppLogs.collectAsStateWithLifecycle()
+    val myShopWhatsAppLogs by viewModel.myShopWhatsAppLogs.collectAsStateWithLifecycle()
+    val allWhatsAppLogsAdmin by viewModel.allWhatsAppLogsAdmin.collectAsStateWithLifecycle()
+
+    val primaryOwnerAccount by viewModel.primaryOwnerAccount.collectAsStateWithLifecycle()
+    val ownerStepUpUnlocked by viewModel.ownerStepUpUnlocked.collectAsStateWithLifecycle()
+    val allShopkeepersOwner by viewModel.allShopkeepersOwner.collectAsStateWithLifecycle()
+    val myClaimedShopkeepers by viewModel.myClaimedShopkeepers.collectAsStateWithLifecycle()
+    val invitedShopkeepers by viewModel.invitedShopkeepers.collectAsStateWithLifecycle()
+    val auditLogs by viewModel.auditLogs.collectAsStateWithLifecycle()
+    val otpDispatchResult by viewModel.otpDispatchResult.collectAsStateWithLifecycle()
+    val otpVerifiedChallengeId by viewModel.otpVerifiedChallengeId.collectAsStateWithLifecycle()
+    val lastCreatedShopkeeper by viewModel.lastCreatedShopkeeper.collectAsStateWithLifecycle()
 
     val categories = (categoriesState as? UiState.Success)?.data.orEmpty()
     val approvedShops = (approvedShopsState as? UiState.Success)?.data.orEmpty()
@@ -226,6 +243,8 @@ private fun SignedInMarketplaceShell(
     val unreadCount = remember(notifications) { notifications.count { !it.read } }
     val canAccessShopkeeper = myShops.isNotEmpty() ||
         invitedShops.isNotEmpty() ||
+        invitedShopkeepers.isNotEmpty() ||
+        myClaimedShopkeepers.isNotEmpty() ||
         userProfile?.role == "shopkeeper" ||
         isAdmin
 
@@ -282,12 +301,14 @@ private fun SignedInMarketplaceShell(
             products = availableProducts,
             reviews = shopReviews,
             cartItems = cartItems,
+            favoriteIds = favoriteProductIds,
             initialSelectedProduct = openStorefrontInitialProduct,
             onBack = {
                 openStorefrontShop = null
                 openStorefrontInitialProduct = null
             },
             onAddToCart = { product, qty -> viewModel.addToCart(product, qty) },
+            onReplaceCartWithProduct = { product, qty -> viewModel.replaceCartWithProduct(product, qty) },
             onUpdateCartQty = { cartId, qty -> viewModel.updateCartQuantity(cartId, qty) },
             onBuyNow = { product, qty ->
                 viewModel.addToCart(product, qty)
@@ -295,6 +316,7 @@ private fun SignedInMarketplaceShell(
                 openStorefrontInitialProduct = null
                 activeCustomerTab = CustomerTab.CART
             },
+            onToggleFavorite = viewModel::toggleFavorite,
             onGoToCart = {
                 openStorefrontShop = null
                 openStorefrontInitialProduct = null
@@ -390,11 +412,15 @@ private fun SignedInMarketplaceShell(
                                             shopsState = approvedShopsState,
                                             productsState = availableProductsState,
                                             cartItems = cartItems,
+                                            favoriteIds = favoriteProductIds,
+                                            favoritesOnly = favoritesOnly,
                                             searchQuery = searchQuery,
                                             selectedCategory = selectedCategory,
                                             isAdmin = isAdmin,
                                             onSearchQueryChange = viewModel::setSearchQuery,
                                             onCategorySelect = viewModel::setSelectedCategory,
+                                            onToggleFavoritesOnly = viewModel::toggleFavoritesFilter,
+                                            onToggleFavorite = viewModel::toggleFavorite,
                                             onOpenShop = { shop ->
                                                 openStorefrontInitialProduct = null
                                                 openStorefrontShop = shop
@@ -419,17 +445,20 @@ private fun SignedInMarketplaceShell(
                                             billingSummary = billingSummary,
                                             addresses = addresses,
                                             userProfile = userProfile,
+                                            whatsappLogs = customerWhatsAppLogs,
                                             isBusy = isBusy,
                                             onUpdateCartQty = viewModel::updateCartQuantity,
                                             onSaveAddress = { addr -> viewModel.saveAddress(addr) },
-                                            onPlaceOrder = { name, phone, addrText, city, method, ref, onSuccess ->
+                                            onPlaceOrder = { name, phone, addrText, city, instructions, method, ref, idempotencyKey, onSuccess ->
                                                 viewModel.placeOrder(
                                                     customerName = name,
                                                     customerPhone = phone,
                                                     deliveryAddressText = addrText,
                                                     deliveryCity = city,
+                                                    deliveryInstructions = instructions,
                                                     paymentMethod = method,
                                                     transactionRef = ref,
+                                                    checkoutIdempotencyKey = idempotencyKey,
                                                     onSuccess = onSuccess
                                                 )
                                             },
@@ -441,6 +470,7 @@ private fun SignedInMarketplaceShell(
                                     CustomerTab.ORDERS -> {
                                         CustomerOrdersScreen(
                                             orders = customerOrders,
+                                            whatsappLogs = customerWhatsAppLogs,
                                             onLoadOrderItems = { orderId ->
                                                 viewModel.loadOrderItems(orderId, asShopkeeper = false, asAdmin = false)
                                             },
@@ -469,6 +499,7 @@ private fun SignedInMarketplaceShell(
                                             addresses = addresses,
                                             payments = customerPayments,
                                             invitedShops = invitedShops,
+                                            invitedShopkeepers = invitedShopkeepers,
                                             hasShop = myShops.isNotEmpty(),
                                             isAdmin = isAdmin,
                                             onUpdateProfile = { name, phone, city, photo ->
@@ -477,9 +508,7 @@ private fun SignedInMarketplaceShell(
                                             onSaveAddress = { addr -> viewModel.saveAddress(addr) },
                                             onDeleteAddress = viewModel::deleteAddress,
                                             onClaimShop = viewModel::claimInvitedShop,
-                                            onRegisterNewShop = { shop ->
-                                                viewModel.registerOrCreateShop(shop, isAdminCreating = false)
-                                            },
+                                            onClaimShopkeeperWithCredentials = viewModel::claimShopkeeperWithCredentials,
                                             onOpenShopStudio = { viewModel.switchPanel(AppRole.SHOPKEEPER) },
                                             onOpenAdminConsole = { viewModel.switchPanel(AppRole.ADMIN) },
                                             onOpenWebsite = { openWebsiteShopSlug = "" },
@@ -495,14 +524,16 @@ private fun SignedInMarketplaceShell(
                                 ShopkeeperPanelScreen(
                                     myShops = myShops,
                                     invitedShops = invitedShops,
+                                    invitedShopkeepers = invitedShopkeepers,
+                                    claimedShopkeepers = myClaimedShopkeepers,
                                     myProducts = myShopProducts,
                                     myOrders = myShopOrders,
+                                    whatsappLogs = myShopWhatsAppLogs,
                                     categories = categories,
                                     userProfile = userProfile,
                                     onClaimInvitedShop = viewModel::claimInvitedShop,
-                                    onRegisterShop = { shop ->
-                                        viewModel.registerOrCreateShop(shop, isAdminCreating = false)
-                                    },
+                                    onClaimShopkeeperWithCredentials = viewModel::claimShopkeeperWithCredentials,
+                                    onChangeShopkeeperPassword = viewModel::changeShopkeeperPassword,
                                     onUpdateShop = { shop -> viewModel.updateShopProfile(shop) },
                                     onSaveProduct = { prod, isNew -> viewModel.saveProduct(prod, isNew) },
                                     onDeleteProduct = viewModel::deleteProduct,
@@ -514,19 +545,45 @@ private fun SignedInMarketplaceShell(
                                             deliveryPartnerPhone = partnerPhone,
                                             notifyShopkeeper = false
                                         )
-                                    }
+                                    },
+                                    onRetryWhatsAppLog = viewModel::retryWhatsAppLog
                                 )
                             }
 
                             AppRole.ADMIN -> {
                                 if (isAdmin) {
                                     SuperAdminPanelScreen(
+                                        ownerEmail = firebaseUser.email.orEmpty(),
+                                        ownerDisplayName = firebaseUser.displayName ?: userProfile?.fullName.orEmpty(),
+                                        ownerDefaultMobile = userProfile?.phone.orEmpty(),
+                                        primaryOwner = primaryOwnerAccount,
+                                        ownerUnlocked = ownerStepUpUnlocked,
+                                        isBusy = isBusy,
+                                        otpDispatch = otpDispatchResult,
+                                        verifiedChallengeId = otpVerifiedChallengeId,
+                                        lastCreatedShopkeeper = lastCreatedShopkeeper,
+                                        allShopkeepers = allShopkeepersOwner,
+                                        auditLogs = auditLogs,
                                         allShops = allShopsAdmin,
                                         allUsers = allUsersAdmin,
                                         allProducts = allProductsAdmin,
                                         allOrders = allOrdersAdmin,
                                         allPayments = allPaymentsAdmin,
+                                        allWhatsAppLogs = allWhatsAppLogsAdmin,
                                         categories = categories,
+                                        onSendOtpChallenge = viewModel::sendOtpChallenge,
+                                        onVerifyOtpChallenge = { challengeId, otp ->
+                                            viewModel.verifyOtpChallenge(challengeId, otp)
+                                        },
+                                        onActivatePrimaryOwner = viewModel::activatePrimaryOwnerAccount,
+                                        onUnlockOwnerWithPassword = viewModel::verifyOwnerStepUpPassword,
+                                        onLockOwnerSession = viewModel::lockOwnerPanel,
+                                        onUpdateOwnerPassword = viewModel::updateOwnerPassword,
+                                        onRecoverOwnerAccount = viewModel::recoverOwnerAccount,
+                                        onCreateShopkeeperWithOutlet = viewModel::createShopkeeperWithOutlet,
+                                        onClearCreatedShopkeeper = viewModel::clearLastCreatedShopkeeper,
+                                        onUpdateShopkeeperStatus = viewModel::updateShopkeeperStatusOwner,
+                                        onRotateShopkeeperTempPassword = viewModel::resetShopkeeperTempPasswordOwner,
                                         onSeedCatalog = viewModel::seedSampleMarketplace,
                                         onCreateShopAdmin = { shop ->
                                             viewModel.registerOrCreateShop(shop, isAdminCreating = true)
@@ -548,7 +605,8 @@ private fun SignedInMarketplaceShell(
                                         onUpdateUserRole = viewModel::updateUserRoleAdmin,
                                         onBroadcastPromo = { title, msg ->
                                             viewModel.broadcastPromoAdmin(title, msg)
-                                        }
+                                        },
+                                        onRetryWhatsAppLog = viewModel::retryWhatsAppLog
                                     )
                                 } else {
                                     LaunchedEffect(Unit) { viewModel.switchPanel(AppRole.CUSTOMER) }

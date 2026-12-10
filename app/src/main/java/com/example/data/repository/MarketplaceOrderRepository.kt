@@ -7,6 +7,7 @@ import com.example.data.firebase.handleFirestoreError
 import com.example.data.model.BillingCalculator
 import com.example.data.model.CartItem
 import com.example.data.model.DeliveryAddress
+import com.example.data.model.FavoriteProduct
 import com.example.data.model.MarketplaceConstants
 import com.example.data.model.NotificationRecord
 import com.example.data.model.Order
@@ -15,6 +16,7 @@ import com.example.data.model.PaymentRecord
 import com.example.data.model.Product
 import com.example.data.model.ShopCartBill
 import com.example.data.model.UserProfile
+import com.example.data.model.WhatsAppLog
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -329,79 +331,299 @@ class MarketplaceOrderRepository(
         Result.failure(e)
     }
 
+    fun observeFavorites(uid: String): Flow<List<FavoriteProduct>> = flow {
+        requireUid()
+        emitAll(
+            db.collection("users").document(uid).collection("favorites")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(FavoriteProduct::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.seconds ?: Long.MAX_VALUE }
+                }
+                .catch { e ->
+                    if (e !is CancellationException) handleFirestoreError(e, OperationType.LIST, "users/$uid/favorites")
+                    throw e
+                }
+        )
+    }
+
+    suspend fun toggleFavorite(uid: String, product: Product, currentlyFavorited: Boolean): Result<Boolean> = try {
+        val currentUid = requireUid()
+        check(currentUid == uid)
+        val docRef = db.collection("users").document(uid).collection("favorites").document(product.id)
+        if (currentlyFavorited) {
+            docRef.delete().await()
+            Result.success(false)
+        } else {
+            val payload = mapOf(
+                "userId" to uid,
+                "productId" to product.id,
+                "shopId" to product.shopId,
+                "shopName" to product.shopName.take(120),
+                "productName" to product.name.take(160),
+                "sellingPrice" to product.sellingPrice,
+                "imageKey" to product.imageUrls.firstOrNull()?.take(500),
+                "createdAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null } as Map<String, Any>
+            docRef.set(payload).await()
+            Result.success(true)
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.WRITE, "users/$uid/favorites/${product.id}")
+        Result.failure(e)
+    }
+
+    suspend fun replaceCartWithProduct(
+        uid: String,
+        existingCart: List<CartItem>,
+        product: Product,
+        quantity: Long = 1L
+    ): Result<Unit> = try {
+        val currentUid = requireUid()
+        check(currentUid == uid)
+        val batch = db.batch()
+        val colRef = db.collection("users").document(uid).collection("cart_items")
+        existingCart.forEach { oldItem ->
+            batch.delete(colRef.document(oldItem.id))
+        }
+        val cartDocId = "${product.shopId}_${product.id}".take(120)
+        val payload = mapOf(
+            "userId" to uid,
+            "shopId" to product.shopId,
+            "shopName" to product.shopName.take(120),
+            "productId" to product.id,
+            "productName" to product.name.take(160),
+            "productImageKey" to product.imageUrls.firstOrNull()?.take(500),
+            "unit" to product.unitQuantityLabel.ifBlank { product.unit }.take(30),
+            "sellingPrice" to product.sellingPrice,
+            "originalPrice" to product.originalPrice,
+            "quantity" to quantity.coerceIn(1L, 999L),
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp()
+        ).filterValues { it != null } as Map<String, Any>
+        batch.set(colRef.document(cartDocId), payload)
+        batch.commit().await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.WRITE, "users/$uid/cart_items")
+        Result.failure(e)
+    }
+
     suspend fun placeMultiShopOrders(
         uid: String,
         customerName: String,
         customerPhone: String,
         deliveryAddressText: String,
         deliveryCity: String,
+        deliveryInstructions: String,
         paymentMethod: String,
         transactionRef: String,
+        checkoutIdempotencyKey: String,
         shopBills: List<ShopCartBill>
     ): Result<List<Order>> = try {
         val currentUid = requireUid()
         check(currentUid == uid)
         require(shopBills.isNotEmpty()) { "Cart is empty" }
-        val checkoutGroupId = "chk_${UUID.randomUUID().toString().take(12)}"
+        val cleanCheckoutKey = checkoutIdempotencyKey.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").ifBlank {
+            "chk_${UUID.randomUUID().toString().take(12)}"
+        }
+        val checkoutGroupId = cleanCheckoutKey.take(60)
         val now = FieldValue.serverTimestamp()
         val batch = db.batch()
         val createdOrders = mutableListOf<Order>()
         val paymentStatus = if (paymentMethod == "COD") "pending" else "paid"
 
         shopBills.forEach { bill ->
-            val orderRef = db.collection("orders").document()
+            val orderDocId = "${cleanCheckoutKey}_${bill.shopId}".replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(120)
+            val orderRef = db.collection("orders").document(orderDocId)
+            val existingOrderSnap = orderRef.get().await()
+            if (existingOrderSnap.exists()) {
+                val existingOrder = existingOrderSnap.toObject(Order::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                if (existingOrder != null) {
+                    createdOrders.add(existingOrder)
+                    return@forEach
+                }
+            }
+
             val orderNumber = BillingCalculator.generateOrderNumber()
             val itemsPreview = bill.items.joinToString(", ") { "${it.productName} x${it.quantity}" }.take(390)
+            val e164ShopPhone = BillingCalculator.formatE164PhoneDigits(bill.shopCountryCode, bill.shopWhatsapp)
+
+            // Honest Dual WhatsApp status evaluation:
+            // Destination 1: Group dispatch only queued if explicitly eligible + Group ID connected; otherwise manual invite fallback
+            val groupLogStatus = if (bill.whatsappGroupEligible && bill.whatsappGroupId.isNotBlank() && bill.whatsappGroupStatus == "connected") {
+                "queued"
+            } else {
+                "fallback_manual_required"
+            }
+            val groupTarget = bill.whatsappGroupId.ifBlank {
+                bill.whatsappGroupInviteLink.ifBlank {
+                    bill.whatsappGroupName.ifBlank { "${bill.shopName} Group (Not Linked)" }
+                }
+            }.take(290)
+
+            // Destination 2: Shopkeeper personal WhatsApp Business number
+            val personalLogStatus = if (e164ShopPhone.isNotBlank()) "queued" else "fallback_manual_required"
+            val personalTarget = if (e164ShopPhone.isNotBlank()) "+$e164ShopPhone" else "${bill.shopName} Phone (Missing)"
+
+            val draftOrder = Order(
+                id = orderRef.id,
+                orderNumber = orderNumber,
+                checkoutGroupId = checkoutGroupId,
+                idempotencyKey = orderDocId,
+                customerId = uid,
+                customerName = customerName.ifBlank { "Majhuwa Customer" }.take(120),
+                customerPhone = customerPhone.ifBlank { "9999999999" }.take(25),
+                shopId = bill.shopId,
+                shopOwnerId = bill.shopOwnerId.ifBlank { "unclaimed" },
+                shopName = bill.shopName.take(120),
+                shopWhatsapp = e164ShopPhone.ifBlank { bill.shopWhatsapp },
+                deliveryAddressText = deliveryAddressText.trim().take(400),
+                deliveryCity = deliveryCity.ifBlank { "Majhuwa" }.take(100),
+                deliveryInstructions = deliveryInstructions.trim().take(250),
+                paymentMethod = paymentMethod,
+                paymentStatus = paymentStatus,
+                status = "New",
+                itemsSubtotal = bill.itemsSubtotal,
+                discountTotal = bill.discountTotal,
+                deliveryCharge = bill.deliveryCharge,
+                taxAmount = bill.taxAmount,
+                finalAmount = bill.finalAmount,
+                itemCount = bill.totalUnits.coerceIn(1L, 1000L),
+                itemsPreview = itemsPreview.ifBlank { "Marketplace Items" },
+                estimatedDeliveryText = bill.estimatedDeliveryText.take(100),
+                whatsappGroupDeliveryStatus = groupLogStatus,
+                whatsappPersonalDeliveryStatus = personalLogStatus
+            )
+            val draftOrderItems = bill.items.map { item ->
+                OrderItem(
+                    orderId = orderRef.id,
+                    shopId = bill.shopId,
+                    shopOwnerId = draftOrder.shopOwnerId,
+                    customerId = uid,
+                    productId = item.productId,
+                    productName = item.productName.take(160),
+                    unit = item.unit.take(40),
+                    quantity = item.quantity.coerceIn(1L, 999L),
+                    unitPrice = item.sellingPrice,
+                    originalPrice = item.originalPrice,
+                    lineTotal = BillingCalculator.roundCurrency(item.sellingPrice * item.quantity)
+                )
+            }
+            val messagePreview = BillingCalculator.formatWhatsAppOrderMessage(
+                order = draftOrder,
+                items = draftOrderItems,
+                shopkeeperName = bill.shopkeeperName
+            ).take(1900)
 
             val orderPayload = mapOf(
                 "orderNumber" to orderNumber,
                 "checkoutGroupId" to checkoutGroupId,
+                "idempotencyKey" to orderDocId,
                 "customerId" to uid,
-                "customerName" to customerName.ifBlank { "Majhuwa Customer" }.take(120),
-                "customerPhone" to customerPhone.ifBlank { "9999999999" }.take(25),
+                "customerName" to draftOrder.customerName,
+                "customerPhone" to draftOrder.customerPhone,
                 "shopId" to bill.shopId,
-                "shopOwnerId" to bill.shopOwnerId.ifBlank { "unclaimed" },
-                "shopName" to bill.shopName.take(120),
-                "shopWhatsapp" to bill.shopWhatsapp.takeIf { it.isNotBlank() },
-                "deliveryAddressText" to deliveryAddressText.trim().take(400),
-                "deliveryCity" to deliveryCity.ifBlank { "Majhuwa" }.take(100),
+                "shopOwnerId" to draftOrder.shopOwnerId,
+                "shopName" to draftOrder.shopName,
+                "shopWhatsapp" to draftOrder.shopWhatsapp.takeIf { it.isNotBlank() },
+                "deliveryAddressText" to draftOrder.deliveryAddressText,
+                "deliveryCity" to draftOrder.deliveryCity,
+                "deliveryInstructions" to draftOrder.deliveryInstructions.takeIf { it.isNotBlank() },
                 "paymentMethod" to paymentMethod,
                 "paymentStatus" to paymentStatus,
-                "status" to "Order Placed",
+                "status" to "New",
                 "itemsSubtotal" to bill.itemsSubtotal,
                 "discountTotal" to bill.discountTotal,
                 "deliveryCharge" to bill.deliveryCharge,
                 "taxAmount" to bill.taxAmount,
                 "finalAmount" to bill.finalAmount,
-                "itemCount" to bill.totalUnits.coerceIn(1L, 1000L),
-                "itemsPreview" to itemsPreview.ifBlank { "Marketplace Items" },
-                "estimatedDeliveryText" to bill.estimatedDeliveryText.take(100),
+                "itemCount" to draftOrder.itemCount,
+                "itemsPreview" to draftOrder.itemsPreview,
+                "estimatedDeliveryText" to draftOrder.estimatedDeliveryText,
+                "whatsappGroupDeliveryStatus" to groupLogStatus,
+                "whatsappPersonalDeliveryStatus" to personalLogStatus,
                 "createdAt" to now,
                 "updatedAt" to now
             ).filterValues { it != null } as Map<String, Any>
             batch.set(orderRef, orderPayload)
 
-            bill.items.forEach { item ->
+            bill.items.forEachIndexed { idx, item ->
                 val itemRef = orderRef.collection("items").document()
+                val orderItem = draftOrderItems[idx]
                 batch.set(
                     itemRef,
                     mapOf(
                         "orderId" to orderRef.id,
                         "shopId" to bill.shopId,
-                        "shopOwnerId" to bill.shopOwnerId.ifBlank { "unclaimed" },
+                        "shopOwnerId" to draftOrder.shopOwnerId,
                         "customerId" to uid,
-                        "productId" to item.productId,
-                        "productName" to item.productName.take(160),
-                        "unit" to item.unit.take(40),
-                        "quantity" to item.quantity.coerceIn(1L, 999L),
-                        "unitPrice" to item.sellingPrice,
-                        "originalPrice" to item.originalPrice,
-                        "lineTotal" to BillingCalculator.roundCurrency(item.sellingPrice * item.quantity),
+                        "productId" to orderItem.productId,
+                        "productName" to orderItem.productName,
+                        "unit" to orderItem.unit,
+                        "quantity" to orderItem.quantity,
+                        "unitPrice" to orderItem.unitPrice,
+                        "originalPrice" to orderItem.originalPrice,
+                        "lineTotal" to orderItem.lineTotal,
                         "createdAt" to now
                     )
                 )
                 batch.delete(db.collection("users").document(uid).collection("cart_items").document(item.id))
             }
+
+            // Dual WhatsApp Destination 1: Shopkeeper WhatsApp Group Log
+            val groupLogId = "${orderDocId}_group".take(120)
+            batch.set(
+                db.collection("whatsapp_logs").document(groupLogId),
+                mapOf(
+                    "orderId" to orderRef.id,
+                    "orderNumber" to orderNumber,
+                    "shopId" to bill.shopId,
+                    "shopOwnerId" to draftOrder.shopOwnerId,
+                    "shopName" to draftOrder.shopName,
+                    "customerId" to uid,
+                    "destinationType" to "group",
+                    "recipientTarget" to groupTarget,
+                    "status" to groupLogStatus,
+                    "errorMessage" to if (groupLogStatus == "fallback_manual_required") {
+                        "Meta Groups API requires verified Group ID eligibility; use manual group share or invite link."
+                    } else null,
+                    "attemptCount" to if (groupLogStatus == "queued") 1L else 0L,
+                    "idempotencyKey" to groupLogId,
+                    "messagePreview" to messagePreview,
+                    "createdAt" to now,
+                    "updatedAt" to now
+                ).filterValues { it != null } as Map<String, Any>
+            )
+
+            // Dual WhatsApp Destination 2: Shopkeeper Personal WhatsApp Business Log
+            val personalLogId = "${orderDocId}_personal".take(120)
+            batch.set(
+                db.collection("whatsapp_logs").document(personalLogId),
+                mapOf(
+                    "orderId" to orderRef.id,
+                    "orderNumber" to orderNumber,
+                    "shopId" to bill.shopId,
+                    "shopOwnerId" to draftOrder.shopOwnerId,
+                    "shopName" to draftOrder.shopName,
+                    "customerId" to uid,
+                    "destinationType" to "personal",
+                    "recipientTarget" to personalTarget,
+                    "status" to personalLogStatus,
+                    "errorMessage" to if (personalLogStatus == "fallback_manual_required") {
+                        "Shopkeeper personal WhatsApp Business number missing."
+                    } else null,
+                    "attemptCount" to if (personalLogStatus == "queued") 1L else 0L,
+                    "idempotencyKey" to personalLogId,
+                    "messagePreview" to messagePreview,
+                    "createdAt" to now,
+                    "updatedAt" to now
+                ).filterValues { it != null } as Map<String, Any>
+            )
 
             // Payment record
             val paymentRef = db.collection("payments").document()
@@ -412,8 +634,8 @@ class MarketplaceOrderRepository(
                     "orderNumber" to orderNumber,
                     "customerId" to uid,
                     "shopId" to bill.shopId,
-                    "shopOwnerId" to bill.shopOwnerId.ifBlank { "unclaimed" },
-                    "shopName" to bill.shopName.take(120),
+                    "shopOwnerId" to draftOrder.shopOwnerId,
+                    "shopName" to draftOrder.shopName,
                     "amount" to bill.finalAmount,
                     "method" to paymentMethod,
                     "status" to paymentStatus,
@@ -470,36 +692,12 @@ class MarketplaceOrderRepository(
                 )
             )
 
-            createdOrders.add(
-                Order(
-                    id = orderRef.id,
-                    orderNumber = orderNumber,
-                    checkoutGroupId = checkoutGroupId,
-                    customerId = uid,
-                    customerName = customerName,
-                    customerPhone = customerPhone,
-                    shopId = bill.shopId,
-                    shopOwnerId = bill.shopOwnerId,
-                    shopName = bill.shopName,
-                    shopWhatsapp = bill.shopWhatsapp,
-                    deliveryAddressText = deliveryAddressText,
-                    deliveryCity = deliveryCity,
-                    paymentMethod = paymentMethod,
-                    paymentStatus = paymentStatus,
-                    status = "Order Placed",
-                    itemsSubtotal = bill.itemsSubtotal,
-                    discountTotal = bill.discountTotal,
-                    deliveryCharge = bill.deliveryCharge,
-                    taxAmount = bill.taxAmount,
-                    finalAmount = bill.finalAmount,
-                    itemCount = bill.totalUnits,
-                    itemsPreview = itemsPreview,
-                    estimatedDeliveryText = bill.estimatedDeliveryText
-                )
-            )
+            createdOrders.add(draftOrder)
         }
 
-        batch.commit().await()
+        if (batch != null) {
+            batch.commit().await()
+        }
         Result.success(createdOrders)
     } catch (e: CancellationException) {
         throw e
@@ -765,6 +963,74 @@ class MarketplaceOrderRepository(
         throw e
     } catch (e: Exception) {
         handleFirestoreError(e, OperationType.CREATE, "notifications")
+        Result.failure(e)
+    }
+
+    fun observeCustomerWhatsAppLogs(uid: String): Flow<List<WhatsAppLog>> = flow {
+        requireUid()
+        emitAll(
+            db.collection("whatsapp_logs")
+                .whereEqualTo("customerId", uid)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(WhatsAppLog::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.seconds ?: Long.MAX_VALUE }
+                }
+                .catch { e ->
+                    if (e !is CancellationException) handleFirestoreError(e, OperationType.LIST, "whatsapp_logs")
+                    throw e
+                }
+        )
+    }
+
+    fun observeShopWhatsAppLogs(uid: String): Flow<List<WhatsAppLog>> = flow {
+        requireUid()
+        emitAll(
+            db.collection("whatsapp_logs")
+                .whereEqualTo("shopOwnerId", uid)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(WhatsAppLog::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.seconds ?: Long.MAX_VALUE }
+                }
+                .catch { e ->
+                    if (e !is CancellationException) handleFirestoreError(e, OperationType.LIST, "whatsapp_logs")
+                    throw e
+                }
+        )
+    }
+
+    fun observeAllWhatsAppLogsAdmin(): Flow<List<WhatsAppLog>> = flow {
+        requireUid()
+        emitAll(
+            db.collection("whatsapp_logs")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(WhatsAppLog::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.seconds ?: Long.MAX_VALUE }
+                }
+                .catch { e ->
+                    if (e !is CancellationException) handleFirestoreError(e, OperationType.LIST, "whatsapp_logs")
+                    throw e
+                }
+        )
+    }
+
+    suspend fun retryWhatsAppLog(log: WhatsAppLog): Result<Unit> = try {
+        requireUid()
+        db.collection("whatsapp_logs").document(log.id).update(
+            mapOf(
+                "status" to "queued",
+                "attemptCount" to (log.attemptCount + 1L).coerceAtMost(100L),
+                "errorMessage" to "",
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.UPDATE, "whatsapp_logs/${log.id}")
         Result.failure(e)
     }
 }

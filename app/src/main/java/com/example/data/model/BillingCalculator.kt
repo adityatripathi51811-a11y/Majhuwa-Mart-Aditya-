@@ -10,7 +10,15 @@ data class ShopCartBill(
     val shopId: String,
     val shopName: String,
     val shopOwnerId: String,
+    val shopkeeperName: String,
     val shopWhatsapp: String,
+    val shopCountryCode: String,
+    val whatsappPersonalStatus: String,
+    val whatsappGroupName: String,
+    val whatsappGroupId: String,
+    val whatsappGroupInviteLink: String,
+    val whatsappGroupEligible: Boolean,
+    val whatsappGroupStatus: String,
     val deliveryAvailable: Boolean,
     val estimatedDeliveryText: String,
     val items: List<CartItem>,
@@ -88,7 +96,15 @@ object BillingCalculator {
                 shopId = shopId,
                 shopName = shopName,
                 shopOwnerId = shop?.ownerId.orEmpty(),
+                shopkeeperName = shop?.shopkeeperName.orEmpty(),
                 shopWhatsapp = shop?.whatsappNumber.orEmpty(),
+                shopCountryCode = shop?.whatsappCountryCode?.ifBlank { "+91" } ?: "+91",
+                whatsappPersonalStatus = shop?.whatsappPersonalStatus ?: "not_configured",
+                whatsappGroupName = shop?.whatsappGroupName.orEmpty(),
+                whatsappGroupId = shop?.whatsappGroupId.orEmpty(),
+                whatsappGroupInviteLink = shop?.whatsappGroupInviteLink.orEmpty(),
+                whatsappGroupEligible = shop?.whatsappGroupEligible ?: false,
+                whatsappGroupStatus = shop?.whatsappGroupStatus ?: "not_configured",
                 deliveryAvailable = shop?.deliveryAvailable ?: true,
                 estimatedDeliveryText = if (shop?.deliveryAvailable == false) {
                     "Self Pickup"
@@ -136,33 +152,66 @@ object BillingCalculator {
             .coerceIn(0L, 99L)
     }
 
+    fun formatE164PhoneDigits(countryCode: String, number: String): String {
+        val rawDigits = number.filter { it.isDigit() }
+        if (rawDigits.isBlank()) return ""
+        val ccDigits = countryCode.filter { it.isDigit() }.ifBlank { "91" }
+        return if (rawDigits.length == 10 && !rawDigits.startsWith(ccDigits)) {
+            "$ccDigits$rawDigits"
+        } else {
+            rawDigits
+        }
+    }
+
     fun formatWhatsAppOrderMessage(
         order: Order,
-        items: List<OrderItem> = emptyList()
+        items: List<OrderItem> = emptyList(),
+        shopkeeperName: String = ""
     ): String {
+        val orderDate = order.createdAt?.toDate() ?: Date()
+        val formattedDate = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US).format(orderDate)
         val itemLines = if (items.isNotEmpty()) {
-            items.joinToString("\n") {
-                "• ${it.productName} (${it.unit}) x${it.quantity} = ${formatInr(it.lineTotal)}"
-            }
+            items.mapIndexed { idx, it ->
+                "${idx + 1}. ${it.productName} (${it.unit}) x${it.quantity} - ${formatInr(it.lineTotal)}"
+            }.joinToString("\n")
         } else {
-            "• ${order.itemsPreview}"
+            "1. ${order.itemsPreview} - ${formatInr(order.itemsSubtotal)}"
+        }
+        val statusHeading = when (order.status) {
+            "New", "Order Placed" -> "NEW ORDER"
+            else -> order.status.uppercase(Locale.US)
         }
         return buildString {
-            appendLine("*MAJHUWA MART — NEW ORDER*")
-            appendLine("Shop: ${order.shopName}")
-            appendLine("Order ID: ${order.orderNumber}")
-            appendLine("Customer: ${order.customerName}")
-            appendLine("Phone: ${order.customerPhone}")
+            appendLine("*MAJHUWA MART*")
+            appendLine("*NEW CUSTOMER ORDER*")
             appendLine("")
-            appendLine("*Items:*")
+            appendLine("*Order ID:* ${order.orderNumber}")
+            appendLine("")
+            appendLine("*OUTLET DETAILS:*")
+            appendLine("Shop Name: ${order.shopName}")
+            appendLine("Shopkeeper: ${shopkeeperName.ifBlank { "Outlet Partner" }}")
+            appendLine("")
+            appendLine("*CUSTOMER DETAILS:*")
+            appendLine("Name: ${order.customerName}")
+            appendLine("Mobile: ${order.customerPhone}")
+            appendLine("Address: ${order.deliveryAddressText}, ${order.deliveryCity}")
+            if (order.deliveryInstructions.isNotBlank()) {
+                appendLine("Instructions: ${order.deliveryInstructions}")
+            }
+            appendLine("")
+            appendLine("*ORDER PRODUCTS:*")
             appendLine(itemLines)
             appendLine("")
+            appendLine("*BILL SUMMARY:*")
             appendLine("Subtotal: ${formatInr(order.itemsSubtotal)}")
             appendLine("Delivery Charge: ${formatInr(order.deliveryCharge)}")
-            appendLine("Tax (GST): ${formatInr(order.taxAmount)}")
-            appendLine("*Final Amount: ${formatInr(order.finalAmount)}*")
-            appendLine("Payment: ${order.paymentMethod} (${order.paymentStatus.uppercase(Locale.US)})")
-            appendLine("Address: ${order.deliveryAddressText}, ${order.deliveryCity}")
+            appendLine("Discount: -${formatInr(order.discountTotal)}")
+            appendLine("Taxes & Charges: ${formatInr(order.taxAmount)}")
+            appendLine("*GRAND TOTAL: ${formatInr(order.finalAmount)}*")
+            appendLine("")
+            appendLine("*Payment Method:* ${order.paymentMethod} (${order.paymentStatus.uppercase(Locale.US)})")
+            appendLine("*Order Date:* $formattedDate")
+            appendLine("*ORDER STATUS: $statusHeading*")
         }.trim()
     }
 }

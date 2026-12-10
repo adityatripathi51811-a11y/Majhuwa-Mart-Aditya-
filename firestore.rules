@@ -36,11 +36,21 @@ service cloud.firestore {
              request.auth.token.email_verified == true;
     }
 
-    function isAdmin() {
+    function isDesignatedOwner() {
       return isSignedIn() && (
         isVerifiedEmail('adityatripathi51811@gmail.com') ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+          (
+            !exists(/databases/$(database)/documents/owners/primary) ||
+            get(/databases/$(database)/documents/owners/primary).data.ownerId == request.auth.uid
+          )
+        )
       );
+    }
+
+    function isAdmin() {
+      return isDesignatedOwner();
     }
 
     function isNonEmptyString(val, maxLen) {
@@ -120,6 +130,16 @@ service cloud.firestore {
              isNonEmptyString(data.shopkeeperName, 120) &&
              isNonEmptyString(data.mobile, 25) &&
              isNonEmptyString(data.whatsappNumber, 25) &&
+             isOptString(data, 'whatsappCountryCode', 12) &&
+             isOptString(data, 'whatsappBusinessAccountId', 120) &&
+             isOptString(data, 'whatsappPhoneNumberId', 120) &&
+             isOptString(data, 'whatsappTemplateName', 120) &&
+             (!('whatsappPersonalStatus' in data) || data.whatsappPersonalStatus in ['not_configured', 'pending_verification', 'connected']) &&
+             isOptString(data, 'whatsappGroupName', 120) &&
+             isOptString(data, 'whatsappGroupId', 160) &&
+             isOptString(data, 'whatsappGroupInviteLink', 300) &&
+             (!('whatsappGroupEligible' in data) || data.whatsappGroupEligible is bool) &&
+             (!('whatsappGroupStatus' in data) || data.whatsappGroupStatus in ['not_configured', 'pending_verification', 'connected', 'fallback_invite_only']) &&
              isOptString(data, 'email', 200) &&
              isNonEmptyString(data.address, 250) &&
              isNonEmptyString(data.locationArea, 100) &&
@@ -138,6 +158,9 @@ service cloud.firestore {
              data.ratingAverage is number && data.ratingAverage >= 0 && data.ratingAverage <= 5 &&
              data.ratingCount is int && data.ratingCount >= 0 &&
              data.featured is bool &&
+             isOptString(data, 'outletId', 128) &&
+             isOptString(data, 'shopkeeperId', 128) &&
+             isOptString(data, 'createdByOwnerId', 128) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -181,9 +204,9 @@ service cloud.firestore {
              data.paymentMethod in ['COD', 'UPI', 'ONLINE'] &&
              data.paymentStatus in ['pending', 'paid', 'refund_requested', 'refunded', 'failed'] &&
              data.status in [
-               'Order Placed', 'Order Confirmed', 'Order Accepted', 'Preparing',
-               'Ready for Pickup', 'Out for Delivery', 'Delivered',
-               'Cancelled', 'Refund Requested', 'Refunded'
+               'New', 'Confirmed', 'Processing', 'Ready', 'Out for Delivery',
+               'Delivered', 'Cancelled', 'Rejected', 'Refund Requested', 'Refunded',
+               'Order Placed', 'Order Confirmed', 'Order Accepted', 'Preparing', 'Ready for Pickup'
              ] &&
              data.itemsSubtotal is number && data.itemsSubtotal >= 0 &&
              data.discountTotal is number && data.discountTotal >= 0 &&
@@ -194,7 +217,11 @@ service cloud.firestore {
              isNonEmptyString(data.itemsPreview, 400) &&
              isOptString(data, 'deliveryPartnerName', 120) &&
              isOptString(data, 'deliveryPartnerPhone', 25) &&
+             isOptString(data, 'deliveryInstructions', 250) &&
              isOptString(data, 'estimatedDeliveryText', 100) &&
+             isOptString(data, 'idempotencyKey', 128) &&
+             isOptString(data, 'whatsappGroupDeliveryStatus', 40) &&
+             isOptString(data, 'whatsappPersonalDeliveryStatus', 40) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -242,7 +269,7 @@ service cloud.firestore {
 
     function isValidNotification(data) {
       return isNonEmptyString(data.recipientId, 128) &&
-             data.type in ['NEW_ORDER', 'ORDER_STATUS', 'PAYMENT', 'SHOP_APPROVAL', 'SHOP_REGISTRATION', 'PROMO', 'DELIVERY'] &&
+             data.type in ['NEW_ORDER', 'ORDER_STATUS', 'PAYMENT', 'SHOP_APPROVAL', 'SHOP_REGISTRATION', 'PROMO', 'DELIVERY', 'OWNER_SECURITY'] &&
              isNonEmptyString(data.title, 120) &&
              isNonEmptyString(data.message, 500) &&
              isOptString(data, 'relatedId', 128) &&
@@ -250,14 +277,229 @@ service cloud.firestore {
              data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
+    function isValidFavorite(data) {
+      return data.userId is string && isValidId(data.userId) &&
+             data.productId is string && isValidId(data.productId) &&
+             data.shopId is string && isValidId(data.shopId) &&
+             isNonEmptyString(data.shopName, 120) &&
+             isNonEmptyString(data.productName, 160) &&
+             data.sellingPrice is number && data.sellingPrice >= 0 &&
+             isOptString(data, 'imageKey', 500) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidWhatsAppLog(data) {
+      return data.orderId is string && isValidId(data.orderId) &&
+             isNonEmptyString(data.orderNumber, 40) &&
+             data.shopId is string && isValidId(data.shopId) &&
+             data.shopOwnerId is string && data.shopOwnerId.size() >= 1 && data.shopOwnerId.size() <= 128 &&
+             isNonEmptyString(data.shopName, 120) &&
+             data.customerId is string && isValidId(data.customerId) &&
+             data.destinationType in ['group', 'personal'] &&
+             isNonEmptyString(data.recipientTarget, 300) &&
+             data.status in ['queued', 'sent', 'delivered', 'read', 'failed', 'fallback_manual_required'] &&
+             isOptString(data, 'providerMessageId', 200) &&
+             isOptString(data, 'errorMessage', 500) &&
+             data.attemptCount is int && data.attemptCount >= 0 && data.attemptCount <= 100 &&
+             isNonEmptyString(data.idempotencyKey, 160) &&
+             isOptString(data, 'messagePreview', 2000) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPasswordHash(val) {
+      return val is string && val.size() >= 24 && val.size() <= 300 && val.matches('^(pbkdf2|scrypt)\\$.+');
+    }
+
+    function isValidOtpHash(val) {
+      return val is string && val.size() >= 24 && val.size() <= 300 && val.matches('^sha256\\$.+');
+    }
+
+    function isValidOwnerAccount(data) {
+      return data.ownerId is string && isValidId(data.ownerId) &&
+             isNonEmptyString(data.fullName, 120) &&
+             isNonEmptyString(data.verifiedMobileNumber, 25) &&
+             data.mobileVerified is bool &&
+             isNonEmptyString(data.email, 200) &&
+             isValidPasswordHash(data.passwordHash) &&
+             data.role == 'OWNER' &&
+             data.accountStatus in ['active', 'locked', 'suspended'] &&
+             data.failedLoginAttempts is int && data.failedLoginAttempts >= 0 && data.failedLoginAttempts <= 20 &&
+             data.lockedUntilEpochMs is int && data.lockedUntilEpochMs >= 0 &&
+             data.securityTermsAccepted is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidShopkeeperAccount(data) {
+      return data.shopkeeperId is string && isValidId(data.shopkeeperId) &&
+             data.ownerId is string && isValidId(data.ownerId) &&
+             data.claimedUserId is string && isValidId(data.claimedUserId) &&
+             isNonEmptyString(data.fullName, 120) &&
+             isNonEmptyString(data.shopName, 120) &&
+             isNonEmptyString(data.mobileNumber, 25) &&
+             data.verificationStatus in ['pending', 'verified', 'rejected'] &&
+             isOptString(data, 'email', 200) &&
+             isNonEmptyString(data.shopAddress, 250) &&
+             isNonEmptyString(data.shopCategory, 80) &&
+             isOptString(data, 'profilePhotoUrl', 500) &&
+             isOptString(data, 'coverPhotoUrl', 500) &&
+             isNonEmptyString(data.loginId, 80) &&
+             isValidPasswordHash(data.passwordHash) &&
+             data.mustChangePassword is bool &&
+             data.outletId is string && isValidId(data.outletId) &&
+             isNonEmptyString(data.outletUrl, 250) &&
+             data.accountStatus in ['pending', 'active', 'suspended', 'deactivated'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidOtpChallenge(data) {
+      return data.challengeId is string && isValidId(data.challengeId) &&
+             data.actorUid is string && isValidId(data.actorUid) &&
+             isNonEmptyString(data.targetMobile, 25) &&
+             data.purpose in ['OWNER_ACTIVATION', 'SHOPKEEPER_VERIFICATION', 'OWNER_RECOVERY'] &&
+             isValidOtpHash(data.otpHash) &&
+             data.expiresAtEpochMs is int && data.expiresAtEpochMs > 0 &&
+             data.attemptCount is int && data.attemptCount >= 0 && data.attemptCount <= 10 &&
+             data.maxAttempts is int && data.maxAttempts >= 1 && data.maxAttempts <= 10 &&
+             data.verified is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAuditLog(data) {
+      return data.logId is string && isValidId(data.logId) &&
+             data.actorId is string && isValidId(data.actorId) &&
+             data.actorRole in ['OWNER', 'SHOPKEEPER', 'CUSTOMER', 'SYSTEM'] &&
+             isNonEmptyString(data.action, 80) &&
+             isNonEmptyString(data.targetAccountId, 128) &&
+             isNonEmptyString(data.securityEventDetails, 600) &&
+             data.timestamp is timestamp && data.timestamp <= request.time;
+    }
+
     // --- Collection Rules ---
 
     match /admins/{userId} {
-      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isAdmin();
-      allow create, update: if isValidId(userId) && isAdmin() && isValidAdmin(incoming()) &&
+      allow get: if isValidId(userId) && (isOwner(userId) || isDesignatedOwner());
+      allow list: if isDesignatedOwner();
+      allow create, update: if isValidId(userId) && isDesignatedOwner() && isValidAdmin(incoming()) &&
                                incoming().userId == userId;
-      allow delete: if isValidId(userId) && isAdmin();
+      allow delete: if isValidId(userId) && isDesignatedOwner();
+    }
+
+    match /owners/{ownerDocId} {
+      allow get: if ownerDocId == 'primary' && isDesignatedOwner();
+      allow list: if isDesignatedOwner();
+      allow create: if ownerDocId == 'primary' &&
+                       isVerifiedEmail('adityatripathi51811@gmail.com') &&
+                       !exists(/databases/$(database)/documents/owners/primary) &&
+                       isValidOwnerAccount(incoming()) &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().email == 'adityatripathi51811@gmail.com' &&
+                       incoming().mobileVerified == true &&
+                       incoming().securityTermsAccepted == true &&
+                       incoming().keys().hasAll(['ownerId', 'fullName', 'verifiedMobileNumber', 'mobileVerified', 'email', 'passwordHash', 'role', 'accountStatus', 'failedLoginAttempts', 'lockedUntilEpochMs', 'securityTermsAccepted', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerId', 'fullName', 'verifiedMobileNumber', 'mobileVerified', 'email', 'passwordHash', 'role', 'accountStatus', 'failedLoginAttempts', 'lockedUntilEpochMs', 'securityTermsAccepted', 'createdAt', 'updatedAt']);
+      allow update: if ownerDocId == 'primary' &&
+                       isDesignatedOwner() &&
+                       isValidOwnerAccount(incoming()) &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().email == existing().email &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'verifiedMobileNumber', 'mobileVerified', 'passwordHash', 'accountStatus', 'failedLoginAttempts', 'lockedUntilEpochMs', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /shopkeepers/{shopkeeperId} {
+      allow get: if isValidId(shopkeeperId) && isSignedIn() && (
+        isDesignatedOwner() ||
+        existing().claimedUserId == request.auth.uid ||
+        (('email' in existing()) && existing().email is string && existing().email != '' && isVerifiedEmail(existing().email))
+      );
+      allow list: if isSignedIn() && (
+        isDesignatedOwner() ||
+        existing().claimedUserId == request.auth.uid ||
+        (('email' in existing()) && existing().email is string && existing().email != '' && isVerifiedEmail(existing().email))
+      );
+      allow create: if isDesignatedOwner() && isValidId(shopkeeperId) &&
+                       isValidShopkeeperAccount(incoming()) &&
+                       incoming().shopkeeperId == shopkeeperId &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().keys().hasAll(['shopkeeperId', 'ownerId', 'claimedUserId', 'fullName', 'shopName', 'mobileNumber', 'verificationStatus', 'shopAddress', 'shopCategory', 'loginId', 'passwordHash', 'mustChangePassword', 'outletId', 'outletUrl', 'accountStatus', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['shopkeeperId', 'ownerId', 'claimedUserId', 'fullName', 'shopName', 'mobileNumber', 'verificationStatus', 'email', 'shopAddress', 'shopCategory', 'profilePhotoUrl', 'coverPhotoUrl', 'loginId', 'passwordHash', 'mustChangePassword', 'outletId', 'outletUrl', 'accountStatus', 'createdAt', 'updatedAt']);
+      allow update: if isSignedIn() && isValidId(shopkeeperId) &&
+                       isValidShopkeeperAccount(incoming()) &&
+                       incoming().shopkeeperId == existing().shopkeeperId &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().outletId == existing().outletId &&
+                       incoming().loginId == existing().loginId &&
+                       incoming().createdAt == existing().createdAt && (
+                         isDesignatedOwner() ||
+                         (
+                           existing().claimedUserId == 'unclaimed' &&
+                           ('email' in existing()) &&
+                           existing().email is string &&
+                           existing().email != '' &&
+                           isVerifiedEmail(existing().email) &&
+                           incoming().claimedUserId == request.auth.uid &&
+                           incoming().accountStatus == existing().accountStatus &&
+                           incoming().verificationStatus == existing().verificationStatus &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['claimedUserId', 'passwordHash', 'mustChangePassword', 'updatedAt'])
+                         ) ||
+                         (
+                           existing().claimedUserId == request.auth.uid &&
+                           incoming().claimedUserId == existing().claimedUserId &&
+                           incoming().accountStatus == existing().accountStatus &&
+                           incoming().verificationStatus == existing().verificationStatus &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['passwordHash', 'mustChangePassword', 'fullName', 'profilePhotoUrl', 'updatedAt'])
+                         )
+                       );
+      allow delete: if isDesignatedOwner() && isValidId(shopkeeperId);
+    }
+
+    match /otp_challenges/{challengeId} {
+      allow get, list: if isDesignatedOwner() && isValidId(challengeId);
+      allow create: if isDesignatedOwner() && isValidId(challengeId) &&
+                       isValidOtpChallenge(incoming()) &&
+                       incoming().challengeId == challengeId &&
+                       incoming().actorUid == request.auth.uid &&
+                       incoming().keys().hasAll(['challengeId', 'actorUid', 'targetMobile', 'purpose', 'otpHash', 'expiresAtEpochMs', 'attemptCount', 'maxAttempts', 'verified', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['challengeId', 'actorUid', 'targetMobile', 'purpose', 'otpHash', 'expiresAtEpochMs', 'attemptCount', 'maxAttempts', 'verified', 'createdAt', 'updatedAt']);
+      allow update: if isDesignatedOwner() && isValidId(challengeId) &&
+                       isValidOtpChallenge(incoming()) &&
+                       incoming().challengeId == existing().challengeId &&
+                       incoming().actorUid == existing().actorUid &&
+                       incoming().purpose == existing().purpose &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['attemptCount', 'verified', 'updatedAt']);
+      allow delete: if isDesignatedOwner() && isValidId(challengeId);
+    }
+
+    match /audit_logs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && (
+        isDesignatedOwner() ||
+        existing().actorId == request.auth.uid ||
+        existing().targetAccountId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isDesignatedOwner() ||
+        existing().actorId == request.auth.uid ||
+        existing().targetAccountId == request.auth.uid
+      );
+      allow create: if isSignedIn() && isValidId(logId) &&
+                       isValidAuditLog(incoming()) &&
+                       incoming().logId == logId &&
+                       incoming().keys().hasAll(['logId', 'actorId', 'actorRole', 'action', 'targetAccountId', 'securityEventDetails', 'timestamp']) &&
+                       incoming().keys().hasOnly(['logId', 'actorId', 'actorRole', 'action', 'targetAccountId', 'securityEventDetails', 'timestamp']) &&
+                       (
+                         isDesignatedOwner() ||
+                         (
+                           incoming().actorId == request.auth.uid &&
+                           incoming().action in ['OWNER_LOGIN_FAILED', 'OWNER_RECOVERY_ATTEMPT', 'SHOPKEEPER_CLAIMED', 'SHOPKEEPER_PASSWORD_CHANGED']
+                         )
+                       );
+      allow update, delete: if false;
     }
 
     match /users/{userId} {
@@ -327,6 +569,19 @@ service cloud.firestore {
                          incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'sellingPrice', 'originalPrice', 'updatedAt']);
         allow delete: if isValidId(userId) && isValidId(cartItemId) && isOwner(userId);
       }
+
+      match /favorites/{productId} {
+        allow get: if isValidId(userId) && isValidId(productId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(productId) &&
+                         isOwner(userId) &&
+                         isValidFavorite(incoming()) &&
+                         incoming().userId == userId &&
+                         incoming().productId == productId &&
+                         incoming().keys().hasAll(['userId', 'productId', 'shopId', 'shopName', 'productName', 'sellingPrice', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'productId', 'shopId', 'shopName', 'productName', 'sellingPrice', 'imageKey', 'createdAt']);
+        allow delete: if isValidId(userId) && isValidId(productId) && isOwner(userId);
+      }
     }
 
     match /categories/{categoryId} {
@@ -357,28 +612,28 @@ service cloud.firestore {
         isAdmin()
       );
 
-      allow create: if isSignedIn() && isValidId(shopId) &&
+      allow create: if isDesignatedOwner() && isValidId(shopId) &&
                        isValidShop(incoming()) &&
                        incoming().keys().hasAll(['ownerId', 'shopName', 'slug', 'outletUrl', 'shopkeeperName', 'mobile', 'whatsappNumber', 'address', 'locationArea', 'category', 'operatingHours', 'themeColorHex', 'layoutStyle', 'status', 'deliveryAvailable', 'deliveryFee', 'freeDeliveryAbove', 'estimatedDeliveryMins', 'ratingAverage', 'ratingCount', 'featured', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['ownerId', 'invitedEmail', 'shopName', 'slug', 'outletUrl', 'shopkeeperName', 'mobile', 'whatsappNumber', 'email', 'address', 'locationArea', 'category', 'description', 'logoUrl', 'bannerUrl', 'operatingHours', 'themeColorHex', 'layoutStyle', 'status', 'deliveryAvailable', 'deliveryFee', 'freeDeliveryAbove', 'estimatedDeliveryMins', 'ratingAverage', 'ratingCount', 'featured', 'createdAt', 'updatedAt']) &&
-                       (
-                         isAdmin() ||
-                         (incoming().ownerId == request.auth.uid && incoming().status == 'pending' && incoming().featured == false)
-                       );
+                       incoming().keys().hasOnly(['ownerId', 'invitedEmail', 'shopName', 'slug', 'outletUrl', 'shopkeeperName', 'mobile', 'whatsappNumber', 'whatsappCountryCode', 'whatsappBusinessAccountId', 'whatsappPhoneNumberId', 'whatsappTemplateName', 'whatsappPersonalStatus', 'whatsappGroupName', 'whatsappGroupId', 'whatsappGroupInviteLink', 'whatsappGroupEligible', 'whatsappGroupStatus', 'email', 'address', 'locationArea', 'category', 'description', 'logoUrl', 'bannerUrl', 'operatingHours', 'themeColorHex', 'layoutStyle', 'status', 'deliveryAvailable', 'deliveryFee', 'freeDeliveryAbove', 'estimatedDeliveryMins', 'ratingAverage', 'ratingCount', 'featured', 'outletId', 'shopkeeperId', 'createdByOwnerId', 'createdAt', 'updatedAt']);
 
       allow update: if isSignedIn() && isValidId(shopId) &&
                        isValidShop(incoming()) &&
                        incoming().createdAt == existing().createdAt && (
                          isAdmin() ||
-                         // Shopkeeper profile & branding update
+                         // Shopkeeper profile, branding & Dual WhatsApp configuration update
                          (
                            existing().ownerId == request.auth.uid &&
                            incoming().ownerId == existing().ownerId &&
                            incoming().status == existing().status &&
                            incoming().featured == existing().featured &&
                            incoming().diff(existing()).affectedKeys().hasOnly([
-                             'shopName', 'shopkeeperName', 'mobile', 'whatsappNumber', 'email',
-                             'address', 'locationArea', 'category', 'description', 'logoUrl',
+                             'shopName', 'shopkeeperName', 'mobile', 'whatsappNumber',
+                             'whatsappCountryCode', 'whatsappBusinessAccountId',
+                             'whatsappPhoneNumberId', 'whatsappTemplateName', 'whatsappPersonalStatus',
+                             'whatsappGroupName', 'whatsappGroupId', 'whatsappGroupInviteLink',
+                             'whatsappGroupEligible', 'whatsappGroupStatus',
+                             'email', 'address', 'locationArea', 'category', 'description', 'logoUrl',
                              'bannerUrl', 'operatingHours', 'themeColorHex', 'layoutStyle',
                              'deliveryAvailable', 'deliveryFee', 'freeDeliveryAbove',
                              'estimatedDeliveryMins', 'updatedAt'
@@ -462,9 +717,9 @@ service cloud.firestore {
       allow create: if isSignedIn() && isValidId(orderId) &&
                        isValidOrder(incoming()) &&
                        incoming().customerId == request.auth.uid &&
-                       incoming().status == 'Order Placed' &&
+                       incoming().status in ['New', 'Order Placed'] &&
                        incoming().keys().hasAll(['orderNumber', 'checkoutGroupId', 'customerId', 'customerName', 'customerPhone', 'shopId', 'shopOwnerId', 'shopName', 'deliveryAddressText', 'deliveryCity', 'paymentMethod', 'paymentStatus', 'status', 'itemsSubtotal', 'discountTotal', 'deliveryCharge', 'taxAmount', 'finalAmount', 'itemCount', 'itemsPreview', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['orderNumber', 'checkoutGroupId', 'customerId', 'customerName', 'customerPhone', 'shopId', 'shopOwnerId', 'shopName', 'shopWhatsapp', 'deliveryAddressText', 'deliveryCity', 'paymentMethod', 'paymentStatus', 'status', 'itemsSubtotal', 'discountTotal', 'deliveryCharge', 'taxAmount', 'finalAmount', 'itemCount', 'itemsPreview', 'deliveryPartnerName', 'deliveryPartnerPhone', 'estimatedDeliveryText', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['orderNumber', 'checkoutGroupId', 'customerId', 'customerName', 'customerPhone', 'shopId', 'shopOwnerId', 'shopName', 'shopWhatsapp', 'deliveryAddressText', 'deliveryCity', 'paymentMethod', 'paymentStatus', 'status', 'itemsSubtotal', 'discountTotal', 'deliveryCharge', 'taxAmount', 'finalAmount', 'itemCount', 'itemsPreview', 'deliveryPartnerName', 'deliveryPartnerPhone', 'deliveryInstructions', 'estimatedDeliveryText', 'idempotencyKey', 'whatsappGroupDeliveryStatus', 'whatsappPersonalDeliveryStatus', 'createdAt', 'updatedAt']) &&
                        exists(/databases/$(database)/documents/shops/$(incoming().shopId));
 
       allow update: if isSignedIn() && isValidId(orderId) &&
@@ -478,7 +733,7 @@ service cloud.firestore {
                          // Shopkeeper status & delivery updates (blocked on terminal states)
                          (
                            existing().shopOwnerId == request.auth.uid &&
-                           !(existing().status in ['Cancelled', 'Refunded']) &&
+                           !(existing().status in ['Cancelled', 'Rejected', 'Refunded']) &&
                            incoming().diff(existing()).affectedKeys().hasOnly([
                              'status', 'paymentStatus', 'deliveryPartnerName',
                              'deliveryPartnerPhone', 'estimatedDeliveryText', 'updatedAt'
@@ -488,7 +743,7 @@ service cloud.firestore {
                          (
                            existing().customerId == request.auth.uid &&
                            (
-                             (existing().status in ['Order Placed', 'Order Confirmed'] && incoming().status == 'Cancelled') ||
+                             (existing().status in ['New', 'Confirmed', 'Order Placed', 'Order Confirmed'] && incoming().status == 'Cancelled') ||
                              (existing().status == 'Delivered' && incoming().status == 'Refund Requested')
                            ) &&
                            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentStatus', 'updatedAt'])
@@ -598,6 +853,47 @@ service cloud.firestore {
                        (existing().recipientId == request.auth.uid || isAdmin()) &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['read']);
       allow delete: if isAdmin() && isValidId(notificationId);
+    }
+
+    match /whatsapp_logs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && (
+        existing().shopOwnerId == request.auth.uid ||
+        existing().customerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().shopOwnerId == request.auth.uid ||
+        existing().customerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isSignedIn() && isValidId(logId) &&
+                       isValidWhatsAppLog(incoming()) &&
+                       incoming().keys().hasAll(['orderId', 'orderNumber', 'shopId', 'shopOwnerId', 'shopName', 'customerId', 'destinationType', 'recipientTarget', 'status', 'attemptCount', 'idempotencyKey', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['orderId', 'orderNumber', 'shopId', 'shopOwnerId', 'shopName', 'customerId', 'destinationType', 'recipientTarget', 'status', 'providerMessageId', 'errorMessage', 'attemptCount', 'idempotencyKey', 'messagePreview', 'createdAt', 'updatedAt']) &&
+                       (
+                         isAdmin() ||
+                         (
+                           incoming().customerId == request.auth.uid &&
+                           incoming().status in ['queued', 'fallback_manual_required'] &&
+                           existsAfter(/databases/$(database)/documents/orders/$(incoming().orderId))
+                         )
+                       );
+      allow update: if isSignedIn() && isValidId(logId) &&
+                       isValidWhatsAppLog(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().orderId == existing().orderId &&
+                       incoming().shopId == existing().shopId &&
+                       incoming().customerId == existing().customerId &&
+                       incoming().destinationType == existing().destinationType &&
+                       (
+                         isAdmin() ||
+                         (
+                           existing().shopOwnerId == request.auth.uid &&
+                           incoming().status in ['queued', 'fallback_manual_required'] &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'attemptCount', 'errorMessage', 'updatedAt'])
+                         )
+                       );
+      allow delete: if isAdmin() && isValidId(logId);
     }
   }
 }

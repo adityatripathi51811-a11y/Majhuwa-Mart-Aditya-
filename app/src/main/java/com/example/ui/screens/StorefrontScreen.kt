@@ -101,11 +101,14 @@ fun StorefrontScreen(
     products: List<Product>,
     reviews: List<Review>,
     cartItems: List<CartItem>,
+    favoriteIds: Set<String> = emptySet(),
     initialSelectedProduct: Product? = null,
     onBack: () -> Unit,
     onAddToCart: (Product, Long) -> Unit,
+    onReplaceCartWithProduct: (Product, Long) -> Unit = { _, _ -> },
     onUpdateCartQty: (String, Long) -> Unit,
     onBuyNow: (Product, Long) -> Unit,
+    onToggleFavorite: (Product) -> Unit = {},
     onGoToCart: () -> Unit,
     onSubmitReview: (Long, String) -> Unit,
     onOpenWebOutlet: () -> Unit = {}
@@ -120,6 +123,16 @@ fun StorefrontScreen(
     var selectedStoreCat by remember { mutableStateOf<String?>(null) }
     var activeProductDetail by remember(initialSelectedProduct) { mutableStateOf(initialSelectedProduct) }
     var showReviewDialog by remember { mutableStateOf(false) }
+    var pendingConflictProduct by remember { mutableStateOf<Pair<Product, Long>?>(null) }
+
+    val tryAddToCart: (Product, Long) -> Unit = { product, qty ->
+        val hasOtherOutletItems = cartItems.any { it.shopId != shop.id }
+        if (hasOtherOutletItems) {
+            pendingConflictProduct = product to qty
+        } else {
+            onAddToCart(product, qty)
+        }
+    }
 
     val shopProducts = remember(products, shop.id) {
         products.filter { it.shopId == shop.id }
@@ -463,7 +476,9 @@ fun StorefrontScreen(
                                     product = product,
                                     cartQuantity = cItem?.quantity ?: 0L,
                                     accentColor = brandColor,
-                                    onAddClick = { onAddToCart(product, 1L) },
+                                    isFavorite = favoriteIds.contains(product.id),
+                                    onToggleFavorite = { onToggleFavorite(product) },
+                                    onAddClick = { tryAddToCart(product, 1L) },
                                     onDecrementClick = {
                                         if (cItem != null) onUpdateCartQty(cItem.id, cItem.quantity - 1)
                                     },
@@ -500,7 +515,7 @@ fun StorefrontScreen(
                         cartQuantity = cItem?.quantity ?: 0L,
                         accentColor = brandColor,
                         onClick = { activeProductDetail = product },
-                        onAdd = { onAddToCart(product, 1L) },
+                        onAdd = { tryAddToCart(product, 1L) },
                         onDecrement = { if (cItem != null) onUpdateCartQty(cItem.id, cItem.quantity - 1) },
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
@@ -519,7 +534,9 @@ fun StorefrontScreen(
                                 product = product,
                                 cartQuantity = cItem?.quantity ?: 0L,
                                 accentColor = brandColor,
-                                onAddClick = { onAddToCart(product, 1L) },
+                                isFavorite = favoriteIds.contains(product.id),
+                                onToggleFavorite = { onToggleFavorite(product) },
+                                onAddClick = { tryAddToCart(product, 1L) },
                                 onDecrementClick = {
                                     if (cItem != null) onUpdateCartQty(cItem.id, cItem.quantity - 1)
                                 },
@@ -703,7 +720,7 @@ fun StorefrontScreen(
                 ) {
                     OutlinedButton(
                         onClick = {
-                            onAddToCart(detailProduct, selectedQty)
+                            tryAddToCart(detailProduct, selectedQty)
                             activeProductDetail = null
                         },
                         enabled = detailProduct.stock > 0 && detailProduct.available,
@@ -771,6 +788,41 @@ fun StorefrontScreen(
             dismissButton = {
                 TextButton(onClick = { showReviewDialog = false }) {
                     Text("Cancel")
+                }
+            }
+        )
+    }
+
+    val conflict = pendingConflictProduct
+    if (conflict != null) {
+        AlertDialog(
+            onDismissRequest = { pendingConflictProduct = null },
+            title = { Text("Single-Outlet Checkout Option") },
+            text = {
+                Text(
+                    "Your cart already contains items from another shop. Replace your cart to order solely from ${shop.shopName}, or keep both in your multi-shop cart (split cleanly by outlet at checkout)."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onReplaceCartWithProduct(conflict.first, conflict.second)
+                        pendingConflictProduct = null
+                    },
+                    modifier = Modifier.testTag("replace_cart_outlet_button")
+                ) {
+                    Text("Replace Cart")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        onAddToCart(conflict.first, conflict.second)
+                        pendingConflictProduct = null
+                    },
+                    modifier = Modifier.testTag("keep_both_outlets_button")
+                ) {
+                    Text("Keep Both")
                 }
             }
         )

@@ -23,9 +23,12 @@ import androidx.compose.material.icons.filled.AddLocationAlt
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Payment
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -65,17 +68,21 @@ import com.example.data.model.MarketplaceConstants
 import com.example.data.model.MultiShopBillingSummary
 import com.example.data.model.Order
 import com.example.data.model.UserProfile
+import com.example.data.model.WhatsAppLog
 import com.example.ui.components.EmptyStateView
+import com.example.ui.components.StatusPill
 import com.example.ui.theme.GoldContainer
 import com.example.ui.theme.OnGoldContainer
 import com.example.ui.theme.StatusSuccess
 import java.net.URLEncoder
+import java.util.UUID
 
 @Composable
 fun CartAndCheckoutScreen(
     billingSummary: MultiShopBillingSummary,
     addresses: List<DeliveryAddress>,
     userProfile: UserProfile?,
+    whatsappLogs: List<WhatsAppLog> = emptyList(),
     isBusy: Boolean,
     onUpdateCartQty: (String, Long) -> Unit,
     onSaveAddress: (DeliveryAddress) -> Unit,
@@ -84,8 +91,10 @@ fun CartAndCheckoutScreen(
         customerPhone: String,
         addressText: String,
         city: String,
+        deliveryInstructions: String,
         paymentMethod: String,
         transactionRef: String,
+        checkoutIdempotencyKey: String,
         onSuccess: (List<Order>) -> Unit
     ) -> Unit,
     onExploreShops: () -> Unit,
@@ -101,10 +110,15 @@ fun CartAndCheckoutScreen(
     var customAddress by remember(userProfile) {
         mutableStateOf("Ward 4, Near Bazar Chowk, ${userProfile?.locationCity ?: "Majhuwa"}")
     }
+    var deliveryInstructions by remember { mutableStateOf("") }
     var paymentMethod by remember { mutableStateOf("COD") }
     var paymentRef by remember { mutableStateOf("") }
     var showAddAddressDialog by remember { mutableStateOf(false) }
     var confirmedOrders by remember { mutableStateOf<List<Order>?>(null) }
+
+    val checkoutIdempotencyKey = remember(billingSummary.shopBills) {
+        "chk_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+    }
 
     val selectedAddress = addresses.firstOrNull { it.id == selectedAddressId }
 
@@ -144,6 +158,12 @@ fun CartAndCheckoutScreen(
                 }
             }
             items(placed, key = { it.id }) { order ->
+                val groupLog = whatsappLogs.firstOrNull { it.orderId == order.id && it.destinationType == "group" }
+                val personalLog = whatsappLogs.firstOrNull { it.orderId == order.id && it.destinationType == "personal" }
+                val groupStatus = groupLog?.status ?: order.whatsappGroupDeliveryStatus
+                val personalStatus = personalLog?.status ?: order.whatsappPersonalDeliveryStatus
+                val formattedInvoice = BillingCalculator.formatWhatsAppOrderMessage(order)
+
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
@@ -151,7 +171,7 @@ fun CartAndCheckoutScreen(
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -165,19 +185,67 @@ fun CartAndCheckoutScreen(
                             text = "Total: ${BillingCalculator.formatInr(order.finalAmount)} • ${order.paymentMethod}",
                             style = MaterialTheme.typography.titleSmall
                         )
-                        if (order.shopWhatsapp.isNotBlank()) {
-                            Button(
+                        HorizontalDivider()
+                        Text(
+                            "Dual WhatsApp Notification Status",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Filled.Group, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.width(6.dp))
+                                Text("Shopkeeper Group", style = MaterialTheme.typography.bodySmall)
+                            }
+                            StatusPill(status = groupStatus)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Filled.PhoneAndroid, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.width(6.dp))
+                                Text("Personal Business", style = MaterialTheme.typography.bodySmall)
+                            }
+                            StatusPill(status = personalStatus)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (order.shopWhatsapp.isNotBlank()) {
+                                Button(
+                                    onClick = {
+                                        val msg = URLEncoder.encode(formattedInvoice, "UTF-8")
+                                        val digits = BillingCalculator.formatE164PhoneDigits("+91", order.shopWhatsapp)
+                                        val uri = Uri.parse("https://wa.me/$digits?text=$msg")
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Filled.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Shop WhatsApp")
+                                }
+                            }
+                            OutlinedButton(
                                 onClick = {
-                                    val msg = URLEncoder.encode(BillingCalculator.formatWhatsAppOrderMessage(order), "UTF-8")
-                                    val digits = order.shopWhatsapp.filter { it.isDigit() }
-                                    val uri = Uri.parse("https://wa.me/$digits?text=$msg")
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, formattedInvoice)
+                                    }
+                                    context.startActivity(Intent.createChooser(shareIntent, "Share Order to WhatsApp Group"))
                                 },
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.weight(1f)
                             ) {
-                                Icon(Icons.Filled.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("Send Invoice to ${order.shopName} on WhatsApp")
+                                Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Share Group")
                             }
                         }
                     }
@@ -246,6 +314,14 @@ fun CartAndCheckoutScreen(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
+            }
+            if (billingSummary.shopBills.size > 1) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Your cart includes ${billingSummary.shopBills.size} outlets. Checkout automatically generates a separate order and Dual WhatsApp dispatch for each shopkeeper.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 
@@ -404,6 +480,15 @@ fun CartAndCheckoutScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
+
+                    OutlinedTextField(
+                        value = deliveryInstructions,
+                        onValueChange = { deliveryInstructions = it },
+                        label = { Text("Delivery Instructions (Optional)") },
+                        placeholder = { Text("e.g. Ring bell twice, call on arrival") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("delivery_instructions_input")
+                    )
                 }
             }
         }
@@ -519,7 +604,16 @@ fun CartAndCheckoutScreen(
                                 customAddress
                             }
                             val city = selectedAddress?.city ?: userProfile?.locationCity ?: "Majhuwa"
-                            onPlaceOrder(name, phone, addrText, city, paymentMethod, paymentRef) { created ->
+                            onPlaceOrder(
+                                name,
+                                phone,
+                                addrText,
+                                city,
+                                deliveryInstructions.trim(),
+                                paymentMethod,
+                                paymentRef,
+                                checkoutIdempotencyKey
+                            ) { created ->
                                 confirmedOrders = created
                             }
                         },

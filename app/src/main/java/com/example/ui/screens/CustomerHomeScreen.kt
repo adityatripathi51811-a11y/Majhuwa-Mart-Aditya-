@@ -23,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.LocalOffer
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Storefront
@@ -70,11 +71,15 @@ fun CustomerHomeScreen(
     shopsState: UiState<List<Shop>>,
     productsState: UiState<List<Product>>,
     cartItems: List<CartItem>,
+    favoriteIds: Set<String>,
+    favoritesOnly: Boolean,
     searchQuery: String,
     selectedCategory: String?,
     isAdmin: Boolean,
     onSearchQueryChange: (String) -> Unit,
     onCategorySelect: (String?) -> Unit,
+    onToggleFavoritesOnly: () -> Unit,
+    onToggleFavorite: (Product) -> Unit,
     onOpenShop: (Shop) -> Unit,
     onOpenProductDetail: (Product, Shop?) -> Unit,
     onAddToCart: (Product) -> Unit,
@@ -107,17 +112,18 @@ fun CustomerHomeScreen(
         }
     }
 
-    val filteredProducts by remember(products, searchQuery, selectedCategory) {
+    val filteredProducts by remember(products, searchQuery, selectedCategory, favoritesOnly, favoriteIds) {
         derivedStateOf {
             products.filter { prod ->
                 val matchesCat = selectedCategory == null || prod.category.equals(selectedCategory, ignoreCase = true)
+                val matchesFav = !favoritesOnly || favoriteIds.contains(prod.id)
                 val q = searchQuery.trim()
                 val matchesQuery = q.isEmpty() ||
                     prod.name.contains(q, ignoreCase = true) ||
                     prod.shopName.contains(q, ignoreCase = true) ||
                     prod.category.contains(q, ignoreCase = true) ||
                     prod.brand.contains(q, ignoreCase = true)
-                matchesCat && matchesQuery
+                matchesCat && matchesFav && matchesQuery
             }
         }
     }
@@ -256,9 +262,25 @@ fun CustomerHomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     FilterChip(
-                        selected = selectedCategory == null,
-                        onClick = { onCategorySelect(null) },
+                        selected = selectedCategory == null && !favoritesOnly,
+                        onClick = {
+                            onCategorySelect(null)
+                            if (favoritesOnly) onToggleFavoritesOnly()
+                        },
                         label = { Text("All") }
+                    )
+                    FilterChip(
+                        selected = favoritesOnly,
+                        onClick = onToggleFavoritesOnly,
+                        leadingIcon = {
+                            Icon(
+                                Icons.Filled.Favorite,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = { Text("Favorites (${favoriteIds.size})") },
+                        modifier = Modifier.testTag("favorites_filter_chip")
                     )
                     categories.filter { it.active }.forEach { category ->
                         FilterChip(
@@ -357,6 +379,8 @@ fun CustomerHomeScreen(
                                 ProductCard(
                                     product = product,
                                     cartQuantity = cartItem?.quantity ?: 0L,
+                                    isFavorite = favoriteIds.contains(product.id),
+                                    onToggleFavorite = { onToggleFavorite(product) },
                                     onAddClick = { onAddToCart(product) },
                                     onDecrementClick = {
                                         if (cartItem != null) {
@@ -372,7 +396,7 @@ fun CustomerHomeScreen(
                 }
             }
 
-            // All Matching Storefronts Section
+            // All Matching Storefronts Section (ONLINE OUTLETS)
             item {
                 Row(
                     modifier = Modifier
@@ -389,9 +413,9 @@ fun CustomerHomeScreen(
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = if (selectedCategory != null) {
-                            "$selectedCategory Outlets (${filteredShops.size})"
+                            "ONLINE OUTLETS • $selectedCategory (${filteredShops.size})"
                         } else {
-                            "All Verified Shops (${filteredShops.size})"
+                            "ONLINE OUTLETS (${filteredShops.size})"
                         },
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                     )
@@ -418,7 +442,11 @@ fun CustomerHomeScreen(
                 if (filteredProducts.isNotEmpty()) {
                     item {
                         Text(
-                            text = "Featured & Recommended Products (${filteredProducts.size})",
+                            text = if (favoritesOnly) {
+                                "Saved Favorite Products (${filteredProducts.size})"
+                            } else {
+                                "Featured & Recommended Products (${filteredProducts.size})"
+                            },
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                         )
@@ -436,6 +464,8 @@ fun CustomerHomeScreen(
                                 ProductCard(
                                     product = product,
                                     cartQuantity = cartItem?.quantity ?: 0L,
+                                    isFavorite = favoriteIds.contains(product.id),
+                                    onToggleFavorite = { onToggleFavorite(product) },
                                     onAddClick = { onAddToCart(product) },
                                     onDecrementClick = {
                                         if (cartItem != null) {

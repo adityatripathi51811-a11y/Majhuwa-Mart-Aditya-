@@ -6,7 +6,813 @@
   <title>Majhuwa Mart — Local Shops. Digital Storefronts. Fast Delivery.</title>
   <meta name="description" content="Shop directly from verified local kirana stores, fresh marts, dairy booths, and neighborhood outlets on Majhuwa Mart." />
   <link rel="icon" type="image/jpeg" href="assets/ic_launcher_art.jpg" />
-  <link rel="stylesheet" href="styles.css" />
+  <style>
+    :root {
+      --emerald: #0b5d42;
+      --emerald-dark: #07422f;
+      --emerald-soft: #e6f4ee;
+      --gold: #c8920b;
+      --gold-soft: #fbeebf;
+      --gold-text: #5a3e00;
+      --bg: #f6faf7;
+      --surface: #ffffff;
+      --text: #10241b;
+      --muted: #52685e;
+      --border: #d7e5dd;
+      --radius: 18px;
+      --shadow: 0 8px 24px rgba(11, 93, 66, 0.08);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    h1, h2, h3, .brand-title {
+      font-family: "Outfit", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      letter-spacing: -0.02em;
+    }
+
+    .container {
+      width: min(1160px, 100% - 32px);
+      margin: 0 auto;
+    }
+
+    /* Sticky Navbar */
+    .navbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .nav-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 12px 0;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: inherit;
+    }
+
+    .brand-logo {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      object-fit: cover;
+    }
+
+    .brand-text {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .brand-title {
+      font-size: 1.08rem;
+      font-weight: 800;
+      color: var(--emerald);
+    }
+
+    .brand-sub {
+      font-size: 0.76rem;
+      color: var(--muted);
+    }
+
+    .nav-search {
+      flex: 1 1 260px;
+      max-width: 420px;
+    }
+
+    .nav-search input,
+    .sf-search {
+      width: 100%;
+      padding: 10px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 0.92rem;
+      outline: none;
+    }
+
+    .nav-search input:focus,
+    .sf-search:focus {
+      border-color: var(--emerald);
+      background: var(--surface);
+    }
+
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Buttons & Pills */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 10px 16px;
+      border-radius: 12px;
+      font-weight: 700;
+      font-size: 0.9rem;
+      border: 1px solid transparent;
+      cursor: pointer;
+      text-decoration: none;
+      min-height: 44px;
+      transition: transform 0.14s ease, background 0.14s ease;
+    }
+
+    .btn:active {
+      transform: scale(0.98);
+    }
+
+    .btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--emerald);
+      color: #ffffff;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--emerald-dark);
+    }
+
+    .btn-secondary {
+      background: var(--emerald-soft);
+      color: var(--emerald);
+    }
+
+    .btn-outline {
+      background: var(--surface);
+      color: var(--emerald);
+      border-color: var(--border);
+    }
+
+    .btn-light {
+      background: rgba(255, 255, 255, 0.94);
+      color: var(--text);
+    }
+
+    .full-width {
+      width: 100%;
+    }
+
+    .badge {
+      background: var(--gold);
+      color: #ffffff;
+      border-radius: 999px;
+      padding: 2px 8px;
+      font-size: 0.78rem;
+    }
+
+    .pill-gold {
+      display: inline-block;
+      background: var(--gold-soft);
+      color: var(--gold-text);
+      font-size: 0.74rem;
+      font-weight: 800;
+      padding: 5px 12px;
+      border-radius: 999px;
+      letter-spacing: 0.03em;
+    }
+
+    .pill-emerald {
+      display: inline-block;
+      background: var(--emerald-soft);
+      color: var(--emerald);
+      font-size: 0.74rem;
+      font-weight: 800;
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+
+    /* Hero */
+    .hero {
+      padding: 28px 0 18px;
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1.1fr 0.9fr;
+      gap: 24px;
+      align-items: center;
+      background: linear-gradient(135deg, #ffffff 0%, #eef7f2 100%);
+      border: 1px solid var(--border);
+      border-radius: 26px;
+      padding: 28px;
+      box-shadow: var(--shadow);
+    }
+
+    .hero-copy h1 {
+      font-size: clamp(1.7rem, 3vw, 2.55rem);
+      line-height: 1.15;
+      margin: 12px 0;
+    }
+
+    .hero-copy p {
+      color: var(--muted);
+      margin-bottom: 18px;
+    }
+
+    .hero-cta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+
+    .hero-stats {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .stat-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 10px 12px;
+    }
+
+    .stat-box strong {
+      display: block;
+      font-size: 1.25rem;
+      color: var(--emerald);
+    }
+
+    .stat-box span {
+      font-size: 0.76rem;
+      color: var(--muted);
+    }
+
+    .hero-visual {
+      position: relative;
+    }
+
+    .hero-visual img {
+      width: 100%;
+      height: 270px;
+      object-fit: cover;
+      border-radius: 20px;
+    }
+
+    .hero-card-float {
+      position: absolute;
+      bottom: 12px;
+      left: 12px;
+      right: 12px;
+      background: rgba(16, 36, 27, 0.88);
+      color: #ffffff;
+      padding: 8px 12px;
+      border-radius: 12px;
+      font-size: 0.8rem;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .dot-live {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #34d399;
+      flex-shrink: 0;
+    }
+
+    .status-banner {
+      margin: 12px 0;
+      padding: 12px 16px;
+      border-radius: 14px;
+      background: var(--gold-soft);
+      color: var(--gold-text);
+      border: 1px solid #f0d788;
+      font-size: 0.88rem;
+    }
+
+    /* Sections */
+    .section-block {
+      padding: 18px 0;
+    }
+
+    .section-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+
+    .link-btn {
+      background: none;
+      border: none;
+      color: var(--emerald);
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .muted-meta {
+      color: var(--muted);
+      font-size: 0.86rem;
+    }
+
+    .chip-row {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 4px;
+    }
+
+    .chip {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-weight: 600;
+      font-size: 0.86rem;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .chip.active {
+      background: var(--emerald);
+      color: #ffffff;
+      border-color: var(--emerald);
+    }
+
+    /* Shops Grid */
+    .shops-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 16px;
+    }
+
+    .shop-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.03);
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .shop-card:hover {
+      transform: translateY(-2px);
+      box-shadow: var(--shadow);
+    }
+
+    .shop-banner-wrap {
+      position: relative;
+      height: 140px;
+    }
+
+    .shop-banner-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .shop-cat-tag {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      background: var(--emerald);
+      color: #ffffff;
+      padding: 4px 10px;
+      border-radius: 8px;
+      font-size: 0.74rem;
+      font-weight: 700;
+    }
+
+    .shop-rating-tag {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      background: rgba(255, 255, 255, 0.94);
+      padding: 4px 8px;
+      border-radius: 8px;
+      font-size: 0.78rem;
+      font-weight: 700;
+    }
+
+    .shop-logo-avatar {
+      position: absolute;
+      bottom: -18px;
+      left: 14px;
+      width: 48px;
+      height: 48px;
+      border-radius: 12px;
+      border: 2px solid #ffffff;
+      object-fit: cover;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.14);
+    }
+
+    .shop-card-body {
+      padding: 24px 14px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex: 1;
+    }
+
+    .shop-card-body h3 {
+      font-size: 1.08rem;
+    }
+
+    .shop-outlet-slug {
+      font-size: 0.76rem;
+      color: var(--emerald);
+      font-weight: 700;
+    }
+
+    .shop-card-footer {
+      margin-top: auto;
+      padding-top: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    /* Products Grid */
+    .products-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 14px;
+    }
+
+    .product-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .product-img-wrap {
+      position: relative;
+      height: 132px;
+      border-radius: 12px;
+      overflow: hidden;
+      background: var(--bg);
+    }
+
+    .product-img-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .discount-tag {
+      position: absolute;
+      top: 0;
+      left: 0;
+      background: var(--gold);
+      color: #ffffff;
+      font-size: 0.72rem;
+      font-weight: 800;
+      padding: 3px 8px;
+      border-bottom-right-radius: 10px;
+    }
+
+    .product-shop-label {
+      font-size: 0.74rem;
+      color: var(--muted);
+    }
+
+    .product-title {
+      font-weight: 700;
+      font-size: 0.96rem;
+    }
+
+    .product-price-row {
+      margin-top: auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-top: 6px;
+    }
+
+    .price-now {
+      font-size: 1.05rem;
+      font-weight: 800;
+      color: var(--text);
+    }
+
+    .price-mrp {
+      font-size: 0.78rem;
+      color: var(--muted);
+      text-decoration: line-through;
+      margin-left: 5px;
+    }
+
+    /* Storefront View */
+    .storefront-hero {
+      position: relative;
+      min-height: 240px;
+      display: flex;
+      align-items: flex-end;
+      color: #ffffff;
+    }
+
+    .sf-banner {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .sf-overlay {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(180deg, rgba(0, 0, 0, 0.35) 0%, rgba(7, 66, 47, 0.92) 100%);
+    }
+
+    .sf-hero-content {
+      position: relative;
+      z-index: 2;
+      padding: 20px 0;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .back-btn {
+      align-self: flex-start;
+    }
+
+    .sf-identity {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .sf-logo {
+      width: 72px;
+      height: 72px;
+      border-radius: 18px;
+      border: 2px solid #ffffff;
+      object-fit: cover;
+    }
+
+    .sf-url {
+      font-size: 0.85rem;
+      opacity: 0.92;
+    }
+
+    .sf-body {
+      padding: 20px 0 40px;
+    }
+
+    .sf-info-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 20px;
+    }
+
+    .sf-desc {
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+
+    .sf-delivery {
+      color: var(--emerald);
+      font-weight: 700;
+      font-size: 0.88rem;
+      margin-top: 4px;
+    }
+
+    .sf-contact-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .sf-search {
+      max-width: 280px;
+    }
+
+    /* Partner Band */
+    .partner-band {
+      margin-top: 24px;
+      padding: 32px 0;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+    }
+
+    .partner-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 16px;
+    }
+
+    .partner-card {
+      border: 1px solid var(--border);
+      background: var(--bg);
+      border-radius: var(--radius);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    /* Empty Card */
+    .empty-card {
+      background: var(--surface);
+      border: 1px dashed var(--border);
+      border-radius: var(--radius);
+      padding: 28px;
+      text-align: center;
+    }
+
+    .empty-card img {
+      width: 140px;
+      height: 140px;
+      object-fit: cover;
+      border-radius: 20px;
+      margin-bottom: 12px;
+    }
+
+    /* Cart Drawer */
+    .cart-drawer {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      width: min(380px, 100vw);
+      background: var(--surface);
+      z-index: 60;
+      box-shadow: -8px 0 30px rgba(0, 0, 0, 0.14);
+      transform: translateX(100%);
+      transition: transform 0.22s ease;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .cart-drawer.open {
+      transform: translateX(0);
+    }
+
+    .cart-drawer-header,
+    .cart-drawer-footer {
+      padding: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .cart-drawer-footer {
+      border-bottom: none;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .cart-drawer-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .icon-close {
+      background: none;
+      border: none;
+      font-size: 1.6rem;
+      cursor: pointer;
+      width: 40px;
+      height: 40px;
+    }
+
+    .cart-drawer-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .cart-shop-group {
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .cart-item-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.88rem;
+    }
+
+    .summary-line {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.42);
+      z-index: 50;
+    }
+
+    .footer {
+      padding: 20px 0 28px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.84rem;
+    }
+
+    .footer-inner {
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .footer-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      text-align: right;
+    }
+
+    .footer-meta a {
+      color: var(--emerald);
+      font-weight: 600;
+      text-decoration: none;
+    }
+
+    .toast-bar {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--emerald-dark);
+      color: #ffffff;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      z-index: 80;
+      box-shadow: var(--shadow);
+    }
+
+    @media (max-width: 820px) {
+      .hero-grid {
+        grid-template-columns: 1fr;
+        padding: 18px;
+      }
+      .hero-visual img {
+        height: 200px;
+      }
+      .footer-meta {
+        text-align: left;
+      }
+    }
+  </style>
 </head>
 <body>
   <!-- Sticky Top Navigation -->
@@ -50,11 +856,12 @@
             <span class="pill-gold">MULTI-VENDOR LOCAL DIGITAL MARKETPLACE</span>
             <h1>Every Neighborhood Store, Now One Click Away.</h1>
             <p>
-              Browse independent digital storefronts across Majhuwa, compare local prices, build a combined multi-shop cart with automatic billing, and receive doorstep delivery.
+              Browse independent digital storefronts across Majhuwa, compare local prices, build a combined multi-shop cart with automatic billing, and receive doorstep delivery with Dual WhatsApp order tracking.
             </p>
             <div class="hero-cta">
               <a href="#storesSection" class="btn btn-primary">Explore Local Shops</a>
-              <a href="#partnerSection" class="btn btn-secondary">Open Digital Storefront</a>
+              <a href="#partnerSection" class="btn btn-secondary">Platform Architecture</a>
+              <a href="https://ais-pre-xeht6emrxyurf2kml2zv5l-754218923510.asia-northeast1.run.app" target="_blank" rel="noopener noreferrer" class="btn btn-outline">Open Android App Preview</a>
             </div>
             <div class="hero-stats">
               <div class="stat-box">
@@ -82,7 +889,7 @@
         </div>
       </section>
 
-      <!-- Hosting / Auth Status Banner (shown only if standalone config needed or sign-in prompt) -->
+      <!-- Hosting / Auth Status Banner -->
       <div class="container">
         <div id="statusBanner" class="status-banner" hidden>
           <div id="statusBannerText"></div>
@@ -108,7 +915,7 @@
         <div id="shopsEmpty" class="empty-card" hidden>
           <img src="assets/img_welcome_mart.jpg" alt="Majhuwa Mart Welcome" />
           <h3>No matching local outlets found</h3>
-          <p>Try clearing your search or category filter, or seed stores from the Super Admin panel.</p>
+          <p>Try clearing your search or category filter, or add verified outlets from the Owner Super Admin panel.</p>
         </div>
       </section>
 
@@ -121,23 +928,23 @@
         <div id="homeProductsGrid" class="products-grid"></div>
       </section>
 
-      <!-- Multi-Role Platform & Seller Onboarding -->
+      <!-- Multi-Role Platform & Security Modules -->
       <section class="partner-band" id="partnerSection">
         <div class="container partner-grid">
           <div class="partner-card">
             <span class="pill-emerald">CUSTOMER PANEL</span>
             <h3>Multi-Shop Cart &amp; Instant Checkout</h3>
-            <p>Shop across Aditya Kirana, Gupta Fresh Mart, and more in one cart with per-shop delivery thresholds, 5% GST invoice breakdown, UPI, and COD.</p>
+            <p>Shop across Aditya Kirana, Gupta Fresh Mart, and neighborhood outlets in one cart with per-shop delivery thresholds, 5% GST invoice breakdown, UPI, and COD.</p>
           </div>
           <div class="partner-card">
             <span class="pill-emerald">SHOPKEEPER STUDIO</span>
-            <h3>Dedicated Digital Outlet URL</h3>
-            <p>Every registered shop gets its own branded page at <code>majhuwamart.app/shop/&lt;slug&gt;</code>, product gallery manager, and WhatsApp order alerts.</p>
+            <h3>Dedicated Outlet URL &amp; Dual WhatsApp</h3>
+            <p>Every owner-authorized shop gets its own storefront at <code>majhuwamart.app/shop/&lt;slug&gt;</code>, credential verification, catalog controls, and automatic Group + Personal WhatsApp alerts.</p>
           </div>
           <div class="partner-card">
-            <span class="pill-emerald">SUPER ADMIN</span>
-            <h3>Complete Marketplace Oversight</h3>
-            <p>Approve local shops, invite shopkeepers, track daily/weekly/monthly revenue reports, manage refunds, and broadcast local offers.</p>
+            <span class="pill-emerald">OWNER SUPER ADMIN</span>
+            <h3>Single-Owner Verified Governance</h3>
+            <p>Exclusively controlled by the verified Majhuwa Mart Owner with OTP mobile verification, salted cryptographic hashing, Add Shopkeeper onboarding, and immutable security audit logs.</p>
           </div>
         </div>
       </section>
@@ -214,6 +1021,7 @@
       </div>
       <div class="footer-meta">
         <span>Android App ID: <code>com.aistudio.majhuwamart.qvkxmp</code></span>
+        <a href="https://ais-pre-xeht6emrxyurf2kml2zv5l-754218923510.asia-northeast1.run.app" target="_blank" rel="noopener noreferrer">Launch Live Android App Preview</a>
       </div>
     </div>
   </footer>
@@ -221,8 +1029,555 @@
   <!-- Toast Banner -->
   <div id="toastBar" class="toast-bar" hidden></div>
 
-  <!-- Optional standalone Firebase Web Config (user-populated for Firebase Hosting) -->
+  <!-- Optional standalone Firebase Web Config (for external browser hosting) -->
   <script src="firebase-config.js" onerror="window.MAJHUWA_NO_WEB_CONFIG=true"></script>
-  <script type="module" src="app.js"></script>
+  <script>
+    (function () {
+      const PRESET_IMAGES = {
+        "preset:hero_marketplace": "assets/img_hero_marketplace.jpg",
+        "preset:kirana_banner": "assets/img_store_kirana.jpg",
+        "preset:kirana_logo": "assets/img_store_kirana.jpg",
+        "preset:fresh_banner": "assets/img_store_fresh.jpg",
+        "preset:fresh_logo": "assets/img_store_fresh.jpg",
+        "preset:welcome_mart": "assets/img_welcome_mart.jpg",
+      };
+
+      const state = {
+        location: "Majhuwa Chowk",
+        categories: [],
+        shops: [],
+        products: [],
+        cartItems: [],
+        selectedCategory: null,
+        globalSearch: "",
+        activeShopSlug: null,
+        sfSearch: "",
+        isBridgeMode: Boolean(window.MajhuwaBridge),
+      };
+
+      function resolveImg(keyOrUrl, fallback) {
+        const fb = fallback || "assets/img_store_kirana.jpg";
+        if (!keyOrUrl || typeof keyOrUrl !== "string") return fb;
+        if (PRESET_IMAGES[keyOrUrl]) return PRESET_IMAGES[keyOrUrl];
+        if (keyOrUrl.startsWith("https://") || keyOrUrl.startsWith("http://")) return keyOrUrl;
+        return fb;
+      }
+
+      function formatInr(val) {
+        const num = Number(val) || 0;
+        return Number.isInteger(num) ? "₹" + num : "₹" + num.toFixed(2);
+      }
+
+      function showToast(msg) {
+        const toast = document.getElementById("toastBar");
+        if (!toast) return;
+        toast.textContent = msg;
+        toast.hidden = false;
+        clearTimeout(window.__toastTimer);
+        window.__toastTimer = setTimeout(function () {
+          toast.hidden = true;
+        }, 2600);
+      }
+
+      function el(tag, className, text) {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined && text !== null) node.textContent = String(text);
+        return node;
+      }
+
+      function renderAll() {
+        renderStatsAndLocation();
+        renderCategories();
+        renderShopsAndHomeProducts();
+        renderCartDrawer();
+        renderRouteView();
+      }
+
+      function renderStatsAndLocation() {
+        document.getElementById("locationBadge").textContent = state.location + " • Multi-Vendor Web Mall";
+        document.getElementById("statShops").textContent = String(state.shops.length);
+        document.getElementById("statProducts").textContent = String(state.products.length);
+        document.getElementById("statCategories").textContent = String(state.categories.length);
+        const totalQty = state.cartItems.reduce(function (sum, item) {
+          return sum + (Number(item.quantity) || 0);
+        }, 0);
+        document.getElementById("cartCountBadge").textContent = String(totalQty);
+      }
+
+      function renderCategories() {
+        const row = document.getElementById("categoryChips");
+        row.textContent = "";
+
+        const allBtn = el("button", "chip " + (state.selectedCategory === null ? "active" : ""), "All");
+        allBtn.type = "button";
+        allBtn.addEventListener("click", function () {
+          state.selectedCategory = null;
+          renderAll();
+        });
+        row.appendChild(allBtn);
+
+        state.categories
+          .filter(function (c) { return c.active !== false; })
+          .forEach(function (cat) {
+            const btn = el("button", "chip " + (state.selectedCategory === cat.name ? "active" : ""), cat.name);
+            btn.type = "button";
+            btn.addEventListener("click", function () {
+              state.selectedCategory = state.selectedCategory === cat.name ? null : cat.name;
+              renderAll();
+            });
+            row.appendChild(btn);
+          });
+
+        document.getElementById("clearFiltersBtn").hidden =
+          state.selectedCategory === null && state.globalSearch.trim() === "";
+      }
+
+      function buildProductCard(product) {
+        const card = el("article", "product-card");
+        const imgWrap = el("div", "product-img-wrap");
+        const img = document.createElement("img");
+        img.src = resolveImg(product.imageUrls && product.imageUrls[0], "assets/img_store_fresh.jpg");
+        img.alt = product.name || "Product";
+        imgWrap.appendChild(img);
+
+        if ((Number(product.discountPercent) || 0) > 0) {
+          imgWrap.appendChild(el("span", "discount-tag", product.discountPercent + "% OFF"));
+        }
+        card.appendChild(imgWrap);
+
+        card.appendChild(el("div", "product-shop-label", product.shopName || "Local Shop"));
+        card.appendChild(el("div", "product-title", product.name || "Item"));
+        card.appendChild(el("div", "muted-meta", product.unitQuantityLabel || product.unit || "1 piece"));
+
+        const priceRow = el("div", "product-price-row");
+        const priceGroup = el("div");
+        priceGroup.appendChild(el("span", "price-now", formatInr(product.sellingPrice)));
+        if ((Number(product.originalPrice) || 0) > (Number(product.sellingPrice) || 0)) {
+          priceGroup.appendChild(el("span", "price-mrp", formatInr(product.originalPrice)));
+        }
+        priceRow.appendChild(priceGroup);
+
+        const addBtn = el("button", "btn btn-primary", "+ Add");
+        addBtn.type = "button";
+        addBtn.disabled = (Number(product.stock) || 0) <= 0 || product.available === false;
+        addBtn.addEventListener("click", function () {
+          handleAddToCart(product);
+        });
+        priceRow.appendChild(addBtn);
+
+        card.appendChild(priceRow);
+        return card;
+      }
+
+      function renderShopsAndHomeProducts() {
+        const q = state.globalSearch.trim().toLowerCase();
+        const filteredShops = state.shops.filter(function (s) {
+          const catOk = !state.selectedCategory || (s.category || "").toLowerCase() === state.selectedCategory.toLowerCase();
+          const qOk =
+            !q ||
+            (s.shopName || "").toLowerCase().includes(q) ||
+            (s.category || "").toLowerCase().includes(q) ||
+            (s.locationArea || "").toLowerCase().includes(q);
+          return catOk && qOk;
+        });
+
+        const shopsGrid = document.getElementById("shopsGrid");
+        const shopsEmpty = document.getElementById("shopsEmpty");
+        shopsGrid.textContent = "";
+        document.getElementById("shopCountLabel").textContent = filteredShops.length + " active storefront(s)";
+
+        if (filteredShops.length === 0) {
+          shopsEmpty.hidden = false;
+        } else {
+          shopsEmpty.hidden = true;
+          filteredShops.forEach(function (shop) {
+            const card = el("article", "shop-card");
+            const bannerWrap = el("div", "shop-banner-wrap");
+            const banner = document.createElement("img");
+            banner.className = "shop-banner-img";
+            banner.src = resolveImg(shop.bannerUrl || shop.logoUrl, "assets/img_store_kirana.jpg");
+            banner.alt = shop.shopName || "Shop";
+            bannerWrap.appendChild(banner);
+
+            const catTag = el("span", "shop-cat-tag", shop.category || "Store");
+            if (shop.themeColorHex) catTag.style.background = shop.themeColorHex;
+            bannerWrap.appendChild(catTag);
+
+            bannerWrap.appendChild(el("span", "shop-rating-tag", "★ " + (Number(shop.ratingAverage) || 4.6).toFixed(1)));
+
+            const logo = document.createElement("img");
+            logo.className = "shop-logo-avatar";
+            logo.src = resolveImg(shop.logoUrl || shop.bannerUrl, "assets/img_store_kirana.jpg");
+            logo.alt = (shop.shopName || "Shop") + " logo";
+            bannerWrap.appendChild(logo);
+
+            card.appendChild(bannerWrap);
+
+            const body = el("div", "shop-card-body");
+            body.appendChild(el("h3", "", shop.shopName || "Local Shop"));
+            body.appendChild(el("div", "shop-outlet-slug", shop.outletUrl || ("majhuwamart.app/shop/" + (shop.slug || shop.id))));
+            body.appendChild(el("div", "muted-meta", (shop.address || "") + " • " + (shop.locationArea || "Majhuwa")));
+
+            const footer = el("div", "shop-card-footer");
+            footer.appendChild(
+              el(
+                "span",
+                "muted-meta",
+                shop.deliveryAvailable === false
+                  ? "Store Pickup Only"
+                  : (shop.estimatedDeliveryMins || 30) + " mins • Free > " + formatInr(shop.freeDeliveryAbove || 299)
+              )
+            );
+            const visitBtn = el("button", "btn btn-secondary", "Visit Outlet →");
+            visitBtn.type = "button";
+            visitBtn.addEventListener("click", function () {
+              openStorefront(shop.slug || shop.id);
+            });
+            footer.appendChild(visitBtn);
+
+            body.appendChild(footer);
+            card.appendChild(body);
+            shopsGrid.appendChild(card);
+          });
+        }
+
+        const filteredProducts = state.products.filter(function (p) {
+          const catOk = !state.selectedCategory || (p.category || "").toLowerCase() === state.selectedCategory.toLowerCase();
+          const qOk =
+            !q ||
+            (p.name || "").toLowerCase().includes(q) ||
+            (p.shopName || "").toLowerCase().includes(q) ||
+            (p.brand || "").toLowerCase().includes(q);
+          return catOk && qOk;
+        });
+
+        const prodGrid = document.getElementById("homeProductsGrid");
+        prodGrid.textContent = "";
+        document.getElementById("productCountLabel").textContent = filteredProducts.length + " item(s)";
+        filteredProducts.slice(0, 16).forEach(function (p) {
+          prodGrid.appendChild(buildProductCard(p));
+        });
+      }
+
+      function renderStorefrontView(shop) {
+        const sfHero = document.getElementById("sfHero");
+        const sfOverlay = sfHero.querySelector(".sf-overlay");
+        if (shop.themeColorHex) {
+          sfOverlay.style.background = "linear-gradient(180deg, rgba(0,0,0,0.35) 0%, " + shop.themeColorHex + "ee 100%)";
+        }
+
+        document.getElementById("sfBannerImg").src = resolveImg(shop.bannerUrl || shop.logoUrl);
+        document.getElementById("sfLogoImg").src = resolveImg(shop.logoUrl || shop.bannerUrl);
+        document.getElementById("sfCategoryBadge").textContent = shop.category || "Outlet";
+        document.getElementById("sfShopName").textContent = shop.shopName || "Local Outlet";
+        document.getElementById("sfOutletUrl").textContent = "https://" + (shop.outletUrl || ("majhuwamart.app/shop/" + shop.slug));
+        document.getElementById("sfDescription").textContent = shop.description || "Trusted local outlet on Majhuwa Mart.";
+        document.getElementById("sfMetaLine").textContent =
+          "Owner: " + (shop.shopkeeperName || "Verified Partner") + " • " + (shop.address || "") + ", " + (shop.locationArea || "") + " • Hours: " + (shop.operatingHours || "7 AM - 10 PM");
+        document.getElementById("sfDeliveryLine").textContent =
+          shop.deliveryAvailable === false
+            ? "Store Pickup Available"
+            : "Delivery in " + (shop.estimatedDeliveryMins || 30) + " mins • Fee " + formatInr(shop.deliveryFee || 20) + " (Free above " + formatInr(shop.freeDeliveryAbove || 299) + ")";
+
+        const waBtn = document.getElementById("sfWhatsAppBtn");
+        const digits = (shop.whatsappNumber || shop.mobile || "").replace(/\D/g, "");
+        if (digits) {
+          waBtn.hidden = false;
+          waBtn.href = "https://wa.me/" + digits + "?text=" + encodeURIComponent("Hello " + shop.shopName + ", browsing your Majhuwa Mart web storefront!");
+        } else {
+          waBtn.hidden = true;
+        }
+
+        document.getElementById("sfShareBtn").onclick = function () {
+          const shareUrl = "https://" + (shop.outletUrl || ("majhuwamart.app/shop/" + shop.slug));
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(shareUrl).catch(function () {});
+          }
+          showToast("Copied storefront link: " + shareUrl);
+        };
+
+        const sfQ = state.sfSearch.trim().toLowerCase();
+        const shopProds = state.products.filter(function (p) {
+          return (
+            p.shopId === shop.id &&
+            (!sfQ || (p.name || "").toLowerCase().includes(sfQ) || (p.brand || "").toLowerCase().includes(sfQ))
+          );
+        });
+
+        document.getElementById("sfCatalogHeading").textContent = "Store Catalog (" + shopProds.length + ")";
+        const grid = document.getElementById("sfProductsGrid");
+        const empty = document.getElementById("sfProductsEmpty");
+        grid.textContent = "";
+        if (shopProds.length === 0) {
+          empty.hidden = false;
+        } else {
+          empty.hidden = true;
+          shopProds.forEach(function (p) {
+            grid.appendChild(buildProductCard(p));
+          });
+        }
+      }
+
+      function renderCartDrawer() {
+        const body = document.getElementById("cartDrawerBody");
+        body.textContent = "";
+        if (state.cartItems.length === 0) {
+          body.appendChild(el("p", "muted-meta", "Your cart is empty. Add items from any local outlet!"));
+          document.getElementById("cartGrandTotal").textContent = "₹0";
+          return;
+        }
+
+        const shopsById = {};
+        state.shops.forEach(function (s) { shopsById[s.id] = s; });
+        const grouped = {};
+        state.cartItems.forEach(function (item) {
+          const key = item.shopId || "shop";
+          if (!grouped[key]) grouped[key] = [];
+          grouped[key].push(item);
+        });
+
+        let grandTotal = 0;
+        Object.keys(grouped).forEach(function (shopId) {
+          const items = grouped[shopId];
+          const shop = shopsById[shopId];
+          const subtotal = items.reduce(function (s, i) {
+            return s + (Number(i.sellingPrice) || 0) * (Number(i.quantity) || 1);
+          }, 0);
+          const fee = !shop || shop.deliveryAvailable === false || subtotal >= (Number(shop.freeDeliveryAbove) || 299)
+            ? 0
+            : Number(shop.deliveryFee) || 20;
+          const tax = Math.round(subtotal * 0.05 * 100) / 100;
+          const shopTotal = subtotal + fee + tax;
+          grandTotal += shopTotal;
+
+          const groupEl = el("div", "cart-shop-group");
+          groupEl.appendChild(el("strong", "", shop ? shop.shopName : items[0].shopName || "Local Shop"));
+          items.forEach(function (i) {
+            const row = el("div", "cart-item-row");
+            row.appendChild(el("span", "", i.productName + " x" + i.quantity));
+            row.appendChild(el("strong", "", formatInr((Number(i.sellingPrice) || 0) * (Number(i.quantity) || 1))));
+            groupEl.appendChild(row);
+          });
+          const meta = el("div", "muted-meta", "Delivery: " + (fee === 0 ? "FREE" : formatInr(fee)) + " • GST: " + formatInr(tax) + " • Subtotal: " + formatInr(shopTotal));
+          groupEl.appendChild(meta);
+          body.appendChild(groupEl);
+        });
+
+        document.getElementById("cartGrandTotal").textContent = formatInr(grandTotal);
+      }
+
+      function renderRouteView() {
+        const mallEl = document.getElementById("marketplaceView");
+        const sfEl = document.getElementById("storefrontView");
+        const shop = state.activeShopSlug
+          ? state.shops.find(function (s) {
+              return s.slug === state.activeShopSlug || s.id === state.activeShopSlug;
+            })
+          : null;
+
+        if (shop) {
+          mallEl.hidden = true;
+          sfEl.hidden = false;
+          renderStorefrontView(shop);
+        } else {
+          mallEl.hidden = false;
+          sfEl.hidden = true;
+        }
+      }
+
+      function openStorefront(slugOrId) {
+        state.activeShopSlug = slugOrId;
+        state.sfSearch = "";
+        document.getElementById("sfSearchInput").value = "";
+        window.location.hash = "shop/" + slugOrId;
+        renderRouteView();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+
+      function handleAddToCart(product) {
+        if (window.MajhuwaBridge && typeof window.MajhuwaBridge.onAddToCart === "function") {
+          window.MajhuwaBridge.onAddToCart(product.id);
+          showToast("Added " + product.name + " to your Majhuwa Mart cart");
+          return;
+        }
+        const existing = state.cartItems.find(function (c) { return c.productId === product.id; });
+        if (existing) {
+          existing.quantity = (Number(existing.quantity) || 1) + 1;
+        } else {
+          state.cartItems.push({
+            shopId: product.shopId,
+            shopName: product.shopName,
+            productId: product.id,
+            productName: product.name,
+            sellingPrice: product.sellingPrice,
+            quantity: 1,
+          });
+        }
+        renderStatsAndLocation();
+        renderCartDrawer();
+        showToast("Added " + product.name + " to web cart");
+      }
+
+      function setCartDrawerOpen(open) {
+        const drawer = document.getElementById("cartDrawer");
+        const backdrop = document.getElementById("cartBackdrop");
+        drawer.classList.toggle("open", open);
+        drawer.setAttribute("aria-hidden", open ? "false" : "true");
+        backdrop.hidden = !open;
+      }
+
+      // Exposed bridge called from Android WebView with real-time Firestore state
+      window.updateMajhuwaData = function (jsonStr) {
+        try {
+          const payload = typeof jsonStr === "string" ? JSON.parse(jsonStr) : jsonStr;
+          if (payload.location) state.location = payload.location;
+          if (Array.isArray(payload.categories)) state.categories = payload.categories;
+          if (Array.isArray(payload.shops)) state.shops = payload.shops;
+          if (Array.isArray(payload.products)) state.products = payload.products;
+          if (Array.isArray(payload.cartItems)) state.cartItems = payload.cartItems;
+          if (payload.initialShopSlug && !state.activeShopSlug) {
+            state.activeShopSlug = payload.initialShopSlug;
+          }
+          document.getElementById("statusBanner").hidden = true;
+          renderAll();
+        } catch (err) {
+          console.error("Failed to parse Majhuwa bridge payload:", err);
+        }
+      };
+
+      function syncHashRoute() {
+        const h = window.location.hash || "";
+        if (h.indexOf("#shop/") === 0) {
+          state.activeShopSlug = decodeURIComponent(h.slice(6));
+        } else {
+          state.activeShopSlug = null;
+        }
+        renderRouteView();
+      }
+
+      async function initStandaloneFirestoreIfConfigured() {
+        if (state.isBridgeMode) return;
+        const cfg = window.MAJHUWA_FIREBASE_CONFIG;
+        const banner = document.getElementById("statusBanner");
+        const bannerText = document.getElementById("statusBannerText");
+
+        if (!cfg || !cfg.apiKey || !cfg.appId) {
+          banner.hidden = false;
+          bannerText.textContent =
+            "Standalone Web Mode: Open this website from the Majhuwa Mart Android app for instant live catalog sync, or configure Firebase Web App credentials in firebase-config.js for Firebase Hosting.";
+          return;
+        }
+
+        try {
+          const [appMod, authMod, fsMod] = await Promise.all([
+            import("https://www.gstatic.com/firebasejs/11.4.0/firebase-app.js"),
+            import("https://www.gstatic.com/firebasejs/11.4.0/firebase-auth.js"),
+            import("https://www.gstatic.com/firebasejs/11.4.0/firebase-firestore.js"),
+          ]);
+
+          const app = appMod.initializeApp(cfg);
+          const auth = authMod.getAuth(app);
+          const db = fsMod.getFirestore(app, "ai-studio-android-majhuwam-07b10710-12bd-4801-976e-88566bcef3cc");
+          const authBtn = document.getElementById("authActionBtn");
+          authBtn.hidden = false;
+
+          const loadPublicCatalog = function () {
+            fsMod.onSnapshot(fsMod.collection(db, "categories"), function (snap) {
+              state.categories = snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
+              renderAll();
+            });
+            fsMod.onSnapshot(
+              fsMod.query(fsMod.collection(db, "shops"), fsMod.where("status", "==", "approved")),
+              function (snap) {
+                state.shops = snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
+                renderAll();
+              }
+            );
+            fsMod.onSnapshot(
+              fsMod.query(fsMod.collection(db, "products"), fsMod.where("available", "==", true)),
+              function (snap) {
+                state.products = snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
+                renderAll();
+              }
+            );
+          };
+
+          authMod.onAuthStateChanged(auth, function (user) {
+            if (user) {
+              banner.hidden = true;
+              authBtn.textContent = "Sign Out";
+              authBtn.onclick = function () { authMod.signOut(auth); };
+              loadPublicCatalog();
+            } else {
+              banner.hidden = false;
+              bannerText.textContent = "Sign in with your Google account to browse live Majhuwa Mart stores and prices.";
+              authBtn.textContent = "Sign in with Google";
+              authBtn.onclick = function () { authMod.signInWithPopup(auth, new authMod.GoogleAuthProvider()); };
+            }
+          });
+        } catch (err) {
+          banner.hidden = false;
+          bannerText.textContent = "Could not initialize Firebase Web SDK: " + err.message;
+        }
+      }
+
+      document.addEventListener("DOMContentLoaded", function () {
+        document.getElementById("globalSearchInput").addEventListener("input", function (e) {
+          state.globalSearch = e.target.value || "";
+          if (state.activeShopSlug) {
+            state.activeShopSlug = null;
+            window.location.hash = "#home";
+          }
+          renderAll();
+        });
+
+        document.getElementById("sfSearchInput").addEventListener("input", function (e) {
+          state.sfSearch = e.target.value || "";
+          renderRouteView();
+        });
+
+        document.getElementById("clearFiltersBtn").addEventListener("click", function () {
+          state.selectedCategory = null;
+          state.globalSearch = "";
+          document.getElementById("globalSearchInput").value = "";
+          renderAll();
+        });
+
+        document.getElementById("backToMallBtn").addEventListener("click", function () {
+          state.activeShopSlug = null;
+          window.location.hash = "#home";
+          renderRouteView();
+        });
+
+        document.getElementById("brandHomeLink").addEventListener("click", function () {
+          state.activeShopSlug = null;
+          renderRouteView();
+        });
+
+        document.getElementById("cartDrawerBtn").addEventListener("click", function () { setCartDrawerOpen(true); });
+        document.getElementById("closeCartBtn").addEventListener("click", function () { setCartDrawerOpen(false); });
+        document.getElementById("cartBackdrop").addEventListener("click", function () { setCartDrawerOpen(false); });
+
+        document.getElementById("proceedCheckoutBtn").addEventListener("click", function () {
+          setCartDrawerOpen(false);
+          if (window.MajhuwaBridge && typeof window.MajhuwaBridge.onOpenCart === "function") {
+            window.MajhuwaBridge.onOpenCart();
+          } else {
+            showToast("Complete multi-shop checkout inside the Majhuwa Mart Android app.");
+          }
+        });
+
+        window.addEventListener("hashchange", syncHashRoute);
+        syncHashRoute();
+        renderAll();
+        initStandaloneFirestoreIfConfigured();
+
+        if (window.MajhuwaBridge && typeof window.MajhuwaBridge.onWebReady === "function") {
+          window.MajhuwaBridge.onWebReady();
+        }
+      });
+    })();
+  </script>
 </body>
 </html>
